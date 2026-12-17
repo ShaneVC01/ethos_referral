@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
 import { SOURCE_META, STATUS_META, REFERRAL_SOURCES, REFERRAL_STATUSES, formatMonth, isOpenStatus, monthOfRange, monthRange, nextAction, type ReferralSource, type ReferralStatus } from '@/domain';
 import { Button } from '@/components/ui/button';
-import { Field, Input } from '@/components/ui/forms';
+import { Checkbox, Field, Input } from '@/components/ui/forms';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { DataTable, sortOptions } from '@/components/ui/data-table';
 import { MobileListControls, type ActiveFilterChip, type FilterGroup } from '@/components/ui/list-controls';
@@ -41,6 +41,8 @@ export interface Filters {
   ownerId: string | null;
   receivedFrom: string | null;
   receivedTo: string | null;
+  /** Only referrals flagged urgent. */
+  urgentOnly: boolean;
   /** The selected summary card (DESIGN.md 10.2). */
   view: RefView;
 }
@@ -55,6 +57,7 @@ export const EMPTY_FILTERS: Filters = {
   ownerId: null,
   receivedFrom: null,
   receivedTo: null,
+  urgentOnly: false,
   view: 'all',
 };
 
@@ -103,7 +106,7 @@ function withView<Q extends { statuses?: ReferralStatus[]; dueBefore?: string }>
 }
 
 const ACTIVE_FILTER_COUNT = (f: Filters) =>
-  [f.search, f.statuses.length, f.clinicIds.length, f.orthodontistIds.length, f.sources.length, f.ageGroups.length, f.ownerId, f.receivedFrom, f.receivedTo, f.view !== 'all' ? 'x' : ''].filter(Boolean).length;
+  [f.search, f.statuses.length, f.clinicIds.length, f.orthodontistIds.length, f.sources.length, f.ageGroups.length, f.ownerId, f.receivedFrom, f.receivedTo, f.urgentOnly, f.view !== 'all' ? 'x' : ''].filter(Boolean).length;
 
 /**
  * Referrals list with search, filters and CSV export. On 1280px and wider the list
@@ -140,7 +143,7 @@ export function ReferralsWorkspace() {
   const list = useServerList<ReferralSortField, ReferralRow>({
     columns: SORT_FIELDS,
     initialSorting: DEFAULT_SORT,
-    resetOn: [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo, filters.view],
+    resetOn: [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo, filters.urgentOnly, filters.view],
   });
 
   const filterQuery = useMemo(
@@ -154,9 +157,10 @@ export function ReferralsWorkspace() {
       ownerId: filters.ownerId ?? undefined,
       receivedFrom: filters.receivedFrom ?? undefined,
       receivedTo: filters.receivedTo ?? undefined,
+      flag: filters.urgentOnly ? ('urgent' as const) : undefined,
     }),
     // The filter bar only. The card (filters.view) is added by withView, so the card counts never move when a card is picked.
-    [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo],
+    [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo, filters.urgentOnly],
   );
   const listQuery = useMemo(() => withView(filterQuery, filters.view, now.toISOString()), [filterQuery, filters.view, now]);
   const rowsQuery = useReferrals({ ...listQuery, orderBy: list.orderBy, offset: list.offset, limit: list.limit });
@@ -174,9 +178,12 @@ export function ReferralsWorkspace() {
     : { kind: 'ids', ids: [...selection.selected] };
   const summaryQuery = useReferralSummary({ ...filterQuery, asOf: now.toISOString() });
   const summary = summaryQuery.data ?? EMPTY_SUMMARY;
+  // The status and owner buttons count inside the selected card, so a card and the buttons narrow the list together. The cards keep
+  // the bar only counts above. With the All card this is the same query as above, so it costs no extra request.
+  const viewSummary = useReferralSummary({ ...listQuery, asOf: now.toISOString() }).data ?? EMPTY_SUMMARY;
   // Card counts come from the filter bar's query only, so picking a card never changes them (DESIGN.md 10.2).
   const viewCards: ViewCardItem<RefView>[] = [
-    { id: 'all', label: 'All', count: summary.total, tone: 'neutral', hint: 'Matching the filters' },
+    { id: 'all', label: 'All referrals', count: summary.total, tone: 'neutral', hint: 'Matching the filters' },
     { id: 'active', label: 'Active', count: summary.active, tone: 'accent', hint: 'Still being contacted' },
     { id: 'overdue', label: 'Overdue', count: summary.overdue, tone: 'danger', hint: 'Past due contact' },
     { id: 'to_call_us', label: 'To call us', count: summary.toCall, tone: STATUS_META.to_call_us.tone, hint: 'Patient to call' },
@@ -255,6 +262,7 @@ export function ReferralsWorkspace() {
   if (filters.ageGroups.length) activeChips.push({ key: 'age', label: `Age: ${listLabel(filters.ageGroups, (v) => AGE_OPTIONS.find((o) => o.value === v)?.label ?? v)}`, clear: () => setFilters((f) => ({ ...f, ageGroups: [] })) });
   if (filters.ownerId) activeChips.push({ key: 'owner', label: filters.ownerId === user?.id ? 'My queue' : `Owner: ${names.staff(filters.ownerId)}`, clear: () => setFilters((f) => ({ ...f, ownerId: null })) });
   if (filters.sources.length) activeChips.push({ key: 'source', label: `Source: ${listLabel(filters.sources, (v) => SOURCE_META[v as ReferralSource].label)}`, clear: () => setFilters((f) => ({ ...f, sources: [] })) });
+  if (filters.urgentOnly) activeChips.push({ key: 'urgent-only', label: 'Urgent only', clear: () => setFilters((f) => ({ ...f, urgentOnly: false })) });
   // The month filter sets receivedFrom and receivedTo to the first and last day of the month.
   const month = monthOfRange(filters.receivedFrom, filters.receivedTo);
   if (month) activeChips.push({ key: 'month', label: `Received: ${formatMonth(month)}`, clear: () => setFilters((f) => ({ ...f, receivedFrom: null, receivedTo: null })) });
@@ -276,7 +284,9 @@ export function ReferralsWorkspace() {
     />
   );
   // Status buttons with counts under the other filters. One status at a time, like the work queue's stages. All statuses clears the filter.
-  const statusCounts = summary.statuses;
+  // The server counts every status. Keep the ones the selected card covers (Overdue is already narrowed by its due date).
+  const inView = (st: ReferralStatus) => filters.view === 'all' || (filters.view === 'active' || filters.view === 'overdue' ? isOpenStatus(st) : st === filters.view);
+  const statusCounts = Object.fromEntries(REFERRAL_STATUSES.filter(inView).map((st) => [st, viewSummary.statuses[st] ?? 0])) as Record<string, number>;
   const statusTotal = Object.values(statusCounts).reduce((n, c) => n + c, 0);
   const statusPills = (wrap: string) => {
     const only = filters.statuses.length === 1 ? filters.statuses[0] : null;
@@ -290,7 +300,7 @@ export function ReferralsWorkspace() {
     );
   };
   const staffList = (lookups.data?.staff ?? []).filter((s) => s.active);
-  const ownerPills = (wrap: string) => <OwnerPills className={wrap} value={filters.ownerId} onChange={(id) => setFilters((f) => ({ ...f, ownerId: id }))} staff={staffList} meId={user?.id} counts={summary.owners} />;
+  const ownerPills = (wrap: string) => <OwnerPills className={wrap} value={filters.ownerId} onChange={(id) => setFilters((f) => ({ ...f, ownerId: id }))} staff={staffList} meId={user?.id} counts={viewSummary.owners} />;
   const clinicSelect = (
     <MultiSelect
       label="Clinic"
@@ -321,6 +331,7 @@ export function ReferralsWorkspace() {
       onChange={(v) => setFilters((f) => ({ ...f, sources: v as ReferralSource[] }))}
     />
   );
+  const urgentToggle = <Checkbox id="referrals-urgent-only" label="Show urgent" checked={filters.urgentOnly} onCheckedChange={(v) => setFilters((f) => ({ ...f, urgentOnly: v }))} />;
   const monthSelect = (
     <MonthPicker
       label="Month"
@@ -338,6 +349,7 @@ export function ReferralsWorkspace() {
     { id: 'ortho', label: 'Orthodontist', activeCount: filters.orthodontistIds.length ? 1 : 0, content: orthoSelect },
     { id: 'source', label: 'Source', activeCount: filters.sources.length ? 1 : 0, content: sourceSelect },
     { id: 'month', label: 'Month', activeCount: month ? 1 : 0, content: monthSelect },
+    { id: 'urgent', label: 'Urgent', activeCount: filters.urgentOnly ? 1 : 0, content: urgentToggle },
   ];
   const mobileChips: ActiveFilterChip[] = activeChips.filter((c) => c.key !== 'search').map((c) => ({ id: c.key, label: c.label, onRemove: c.clear }));
 
@@ -386,6 +398,7 @@ export function ReferralsWorkspace() {
             <div className="hidden md:block">
               <Field label="Source">{sourceSelect}</Field>
             </div>
+            <div className="hidden md:ml-auto md:flex md:h-9 md:items-center">{urgentToggle}</div>
           </div>
 
           {/* Desktop: inline buttons. Phone: these live in the Filter sheet. */}

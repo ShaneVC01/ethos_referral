@@ -10,7 +10,7 @@ import { DataTable, sortOptions } from '@/components/ui/data-table';
 import { MobileListControls, type ActiveFilterChip } from '@/components/ui/list-controls';
 import { EmptyState } from '@/components/ui/surfaces';
 import { ViewCards, type ViewCardItem } from '@/components/ui/view-cards';
-import { Field, Input } from '@/components/ui/forms';
+import { Checkbox, Field, Input } from '@/components/ui/forms';
 import { MultiSelect } from '@/components/ui/multi-select';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { PillFilter } from '@/components/ui/pill-filter';
@@ -38,7 +38,6 @@ const TABS: Array<{ key: QueueGroup; label: string; hint: string }> = [
   { key: 'today', label: 'Due today', hint: 'SMS and calls' },
   { key: 'replies', label: 'Replies', hint: 'Patient replied' },
   { key: 'sms_failed', label: 'SMS failed', hint: 'Check numbers' },
-  { key: 'to_call', label: 'To call us', hint: 'Patient to call' },
   { key: 'upcoming', label: 'Not due yet', hint: 'Due later' },
   { key: 'backlog', label: 'Backlog', hint: 'From spreadsheet' },
 ];
@@ -92,7 +91,7 @@ export function TodayPage() {
   const user = useSessionUser();
   const now = useNow();
 
-  const [group, setGroup] = useState<QueueGroup>('overdue');
+  const [group, setGroup] = useState<QueueGroup>('all');
   const [stage, setStage] = useState<string>('all');
   const [owner, setOwner] = useState<string>('all');
   // Each filter is the list of ticked values. An empty list is all, with no filter applied.
@@ -101,6 +100,7 @@ export function TodayPage() {
   const [receivedMonth, setReceivedMonth] = useState<string | null>(null);
   const [orthodontists, setOrthodontists] = useState<string[]>([]);
   const [sources, setSources] = useState<ReferralSource[]>([]);
+  const [urgentOnly, setUrgentOnly] = useState(false);
   const [batch, setBatch] = useState<{ kind: BatchDialogKind; backlog?: boolean } | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [skippedResult, setSkippedResult] = useState<BatchResult | null>(null);
@@ -114,8 +114,8 @@ export function TodayPage() {
   const debouncedSearch = useDebouncedValue(search.trim());
   const list = useServerList<QueueSortField, QueueRow>({
     columns: SORT_FIELDS,
-    initialSorting: [{ id: 'due', desc: false }],
-    resetOn: [group, stage, owner, debouncedSearch, ageGroups, clinics, receivedMonth, orthodontists, sources],
+    initialSorting: [{ id: 'received', desc: true }],
+    resetOn: [group, stage, owner, debouncedSearch, ageGroups, clinics, receivedMonth, orthodontists, sources, urgentOnly],
   });
   const page = useQueuePage({
     group,
@@ -127,6 +127,7 @@ export function TodayPage() {
     receivedMonth: receivedMonth ?? undefined,
     orthodontistIds: orthodontists.length ? orthodontists : undefined,
     sources: sources.length ? sources : undefined,
+    urgentOnly: urgentOnly || undefined,
     asOf: now.toISOString(),
     orderBy: list.orderBy,
     offset: list.offset,
@@ -146,10 +147,10 @@ export function TodayPage() {
 
   // Row selection for batch actions. Clears when the group, stage or owner changes (the server result for the old query no longer applies).
   const pageIds = useMemo(() => items.flatMap((i) => (i.referral ? [i.referral.id] : [])), [items]);
-  const selection = useRowSelection({ pageIds, matchingCount: total, resetKey: `${group}|${stage}|${owner}|${debouncedSearch}|${ageGroups.join()}|${clinics.join()}|${receivedMonth}|${orthodontists.join()}|${sources.join()}` });
+  const selection = useRowSelection({ pageIds, matchingCount: total, resetKey: `${group}|${stage}|${owner}|${debouncedSearch}|${ageGroups.join()}|${clinics.join()}|${receivedMonth}|${orthodontists.join()}|${sources.join()}|${urgentOnly}` });
   // What the batch acts on: the explicit rows, or the whole query when Select all matching is on. The server resolves it.
   const batchSelection: BatchSelection = selection.allMatching
-    ? { kind: 'queue', query: { group, step: stageStep ?? undefined, ownerId: owner === 'all' ? undefined : owner, search: debouncedSearch || undefined, ageGroups: ageGroups.length ? ageGroups : undefined, clinicIds: clinics.length ? clinics : undefined, receivedMonth: receivedMonth ?? undefined, orthodontistIds: orthodontists.length ? orthodontists : undefined, sources: sources.length ? sources : undefined, asOf: now.toISOString() } }
+    ? { kind: 'queue', query: { group, step: stageStep ?? undefined, ownerId: owner === 'all' ? undefined : owner, search: debouncedSearch || undefined, ageGroups: ageGroups.length ? ageGroups : undefined, clinicIds: clinics.length ? clinics : undefined, receivedMonth: receivedMonth ?? undefined, orthodontistIds: orthodontists.length ? orthodontists : undefined, sources: sources.length ? sources : undefined, urgentOnly: urgentOnly || undefined, asOf: now.toISOString() } }
     : { kind: 'ids', ids: [...selection.selected] };
 
   const cadence = settings.data?.cadence;
@@ -329,7 +330,7 @@ export function TodayPage() {
     label: t.label,
     count: tabCount(t.key),
     hint: t.hint,
-    tone: t.key === 'urgent' || t.key === 'overdue' || t.key === 'sms_failed' ? 'danger' : t.key === 'today' || t.key === 'to_call' ? 'warning' : t.key === 'all' ? 'accent' : 'neutral',
+    tone: t.key === 'urgent' || t.key === 'overdue' || t.key === 'sms_failed' ? 'danger' : t.key === 'today' ? 'warning' : 'neutral',
   }));
 
   // Stage and owner filters: the same pills are shown inline on desktop and inside the phone Filter sheet.
@@ -365,6 +366,7 @@ export function TodayPage() {
       onChange={(v) => setSources(v as ReferralSource[])}
     />
   );
+  const urgentToggle = <Checkbox id="queue-urgent-only" label="Show urgent" checked={urgentOnly} onCheckedChange={setUrgentOnly} />;
   const orthoSelect = (
     <MultiSelect
       label="Orthodontist"
@@ -384,6 +386,7 @@ export function TodayPage() {
     ...(orthodontists.length ? [{ id: 'orthodontist', label: `Orthodontist: ${orthodontists.map((v) => names.orthoList.find((o) => o.id === v)?.fullName ?? '').join(', ')}`, onRemove: () => setOrthodontists([]) }] : []),
     ...(sources.length ? [{ id: 'source', label: `Source: ${sources.map((v) => SOURCE_META[v].label).join(', ')}`, onRemove: () => setSources([]) }] : []),
     ...(receivedMonth ? [{ id: 'received', label: `Received: ${formatMonth(receivedMonth)}`, onRemove: () => setReceivedMonth(null) }] : []),
+    ...(urgentOnly ? [{ id: 'urgent-only', label: 'Urgent only', onRemove: () => setUrgentOnly(false) }] : []),
   ];
   // The selected card shows as a chip too, so Clear all resets the view, the filters and the search.
   const allChips: ActiveFilterChip[] = [
@@ -398,6 +401,7 @@ export function TodayPage() {
     setClinics([]);
     setOrthodontists([]);
     setSources([]);
+    setUrgentOnly(false);
     setReceivedMonth(null);
   };
   const clearAll = () => {
@@ -452,6 +456,7 @@ export function TodayPage() {
           <div className="hidden md:block">
             <Field label="Source">{sourceSelect}</Field>
           </div>
+          <div className="hidden md:ml-auto md:flex md:h-9 md:items-center">{urgentToggle}</div>
         </div>
 
         {/* Desktop: inline pills. Phone: these live in the Filter sheet below. */}
@@ -491,6 +496,7 @@ export function TodayPage() {
           { id: 'clinic', label: 'Clinic', activeCount: clinics.length ? 1 : 0, content: clinicSelect },
           { id: 'orthodontist', label: 'Orthodontist', activeCount: orthodontists.length ? 1 : 0, content: orthoSelect },
           { id: 'source', label: 'Source', activeCount: sources.length ? 1 : 0, content: sourceSelect },
+          { id: 'urgent', label: 'Urgent', activeCount: urgentOnly ? 1 : 0, content: urgentToggle },
         ]}
         activeChips={allChips}
         onClearFilters={clearAll}
@@ -558,8 +564,6 @@ export function TodayPage() {
               <EmptyState icon="alert" title="The work queue could not be loaded" description="Check the connection, then try again." action={<Button variant="secondary" onClick={() => void page.refetch()}>Try again</Button>} />
             ) : group === 'urgent' ? (
               <EmptyState icon="check" title="No urgent referrals open" description="Urgent referrals stay here until they are booked or closed, whatever their due date." />
-            ) : group === 'to_call' ? (
-              <EmptyState icon="phone" title="Nobody is waiting to call us" description="Referrals the patient said they would call about appear here with their next follow-up date." />
             ) : group === 'backlog' ? (
               <EmptyState icon="check" title="No spreadsheet backlog" description={`Imported work due before ${formatDate(cutoverDay)} shows here. Nothing is waiting.`} />
             ) : group === 'upcoming' ? (

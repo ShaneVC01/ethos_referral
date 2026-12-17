@@ -46,6 +46,7 @@ const FIELD_IDS: Record<string, string> = {
   'preferences.clinicId': 'intake-clinic',
   'preferences.orthodontistId': 'intake-ortho',
   urgentReason: 'intake-urgentReason',
+  languageNote: 'intake-languageNote',
 };
 
 interface StagedFile {
@@ -506,6 +507,16 @@ export function NewReferralPage() {
                     value={state.urgentReason}
                     onChange={(e) => update((s) => ({ ...s, urgentReason: e.target.value }))}
                     onBlur={() => touch('urgentReason')}
+                  />
+                </Field>
+              ) : null}
+              {state.flags.languageSupport ? (
+                <Field label="Language" required error={errorFor('languageNote')} id="intake-languageNote" hint="For example Vietnamese or Auslan. Shows on the referral.">
+                  <Input
+                    maxLength={60}
+                    value={state.languageNote}
+                    onChange={(e) => update((s) => ({ ...s, languageNote: e.target.value }))}
+                    onBlur={() => touch('languageNote')}
                   />
                 </Field>
               ) : null}

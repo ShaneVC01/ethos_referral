@@ -11,9 +11,9 @@
  *
  * Step rule (see also domain/cadence.ts):
  *  - Booked, DNC, declined, unsuccessful: cadence finished (currentStep 4). Booked and DNC are closed.
- *  - Blank (contacting) and To call us: currentStep = last logged step + 1, capped at 3 so the final call stays
- *    pending for review. To call us is open and keeps the cadence (Day 14 and 3 month final). Nothing is
- *    auto-closed. No contacts gives step 0 (Coax #1 pending).
+ *  - Blank status: New with no contacts (step 0). Unsuccessful (step 4, closed on the date of that call) when a 3rd call
+ *    is logged with any outcome except a booking. Otherwise Contacting at last logged step + 1, capped at 3.
+ *  - To call us is open and keeps the cadence: currentStep = last logged step + 1, capped at 3. A 3rd call does not close it.
  */
 import { dedupeKey } from '../domain';
 import type { NewReferral, ReferralFlags, ReferralStatus } from '../domain';
@@ -49,10 +49,13 @@ import type {
 } from './types';
 
 const MONTH_TABS = ['JAN', 'FEB', 'MAR', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUG', 'SEPT', 'OCT', 'NOV', 'DEC'];
-const CLOSED_BY_STATUS: Partial<Record<ReferralStatus, 'booked' | 'do_not_contact'>> = {
+const CLOSED_BY_STATUS: Partial<Record<ReferralStatus, 'booked' | 'do_not_contact' | 'unsuccessful'>> = {
   booked: 'booked',
   do_not_contact: 'do_not_contact',
+  unsuccessful: 'unsuccessful',
 };
+/** A 3rd call with any other outcome means every attempt was made and nothing was booked. */
+const BOOKING_OUTCOMES: readonly string[] = ['called_booked', 'booked_via_cc'];
 const NOISE_COMMENT = /copied into/i;
 
 type Role = 'date' | 'name' | 'age' | 'phone' | 'notes' | 'clinic' | 'ortho' | 'referrer' | 'staff' | 'status' | 'returned' | 'contact' | 'other';
@@ -469,19 +472,22 @@ function mergeGroup(group: SourceRow[]): MergedGroup {
     .filter((r) => r.status !== null)
     .sort((a, b) => a.order - b.order || a.rowNumber - b.rowNumber)
     .pop();
-  const status: ReferralStatus = latest?.status ?? 'contacting';
+  const contacts = unionContacts(group.flatMap((r) => r.contacts));
+  const finalCalls = contacts.filter((c) => c.step === 3 && !BOOKING_OUTCOMES.includes(c.outcome));
+  const status: ReferralStatus = latest?.status ?? (contacts.length === 0 ? 'new' : finalCalls.length ? 'unsuccessful' : 'contacting');
   merged.status = status;
 
-  const contacts = unionContacts(group.flatMap((r) => r.contacts));
   let currentStep: number;
-  if (status !== 'contacting' && status !== 'to_call_us') {
+  if (status === 'new') {
+    currentStep = 0; // nothing sent or logged yet
+  } else if (status !== 'contacting' && status !== 'to_call_us') {
     currentStep = 4; // booked, do not contact, declined, unsuccessful: the cadence is finished
   } else {
     const maxStep = contacts.reduce((m, c) => Math.max(m, c.step), -1);
     currentStep = contacts.length === 0 ? 0 : Math.min(maxStep + 1, 3); // final call stays pending for review
   }
   const lastAt = contacts.length ? contacts[contacts.length - 1].at : merged.receivedAt;
-  const closedAt = CLOSED_BY_STATUS[status] ? lastAt : null;
+  const closedAt = status === 'unsuccessful' && finalCalls.length ? finalCalls[finalCalls.length - 1].at : CLOSED_BY_STATUS[status] ? lastAt : null;
   return { candidate: merged, status, currentStep, contacts, closedAt, base };
 }
 

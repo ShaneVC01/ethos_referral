@@ -142,7 +142,7 @@ export function selectionArgs(selection: BatchSelection) {
 
 function queueArgs(q: QueueQuery) {
   return {
-    group: q.group, step: q.step, ownerId: q.ownerId, search: q.search, ageGroups: q.ageGroups, clinicIds: q.clinicIds, receivedMonth: q.receivedMonth, orthodontistIds: q.orthodontistIds, sources: q.sources, asOf: q.asOf,
+    group: q.group, step: q.step, ownerId: q.ownerId, search: q.search, ageGroups: q.ageGroups, clinicIds: q.clinicIds, receivedMonth: q.receivedMonth, orthodontistIds: q.orthodontistIds, sources: q.sources, urgentOnly: q.urgentOnly, asOf: q.asOf,
     sort: q.orderBy?.field, desc: q.orderBy?.desc, offset: q.offset, limit: q.limit,
   };
 }
@@ -206,8 +206,9 @@ export const referrals: ReferralRepository = {
    * through setUrgent and is never changed here.
    */
   update: async (id, patch) => {
-    const { urgent: _urgent, ...flags } = patch.flags ?? ({} as NonNullable<typeof patch.flags>);
+    const { urgent: _urgent, languageSupport: _language, ...flags } = (patch.flags ?? {}) as NonNullable<typeof patch.flags>;
     void _urgent;
+    void _language;
     return ReferralSchema.parse(
       await rpc('referral_update_details', {
         p_id: id,
@@ -238,6 +239,8 @@ export const referrals: ReferralRepository = {
     const { storagePaths } = DeletedSchema.parse(await rpc('referral_delete', { p_id: id }));
     if (storagePaths.length) await getSupabase().storage.from(BUCKET).remove(storagePaths);
   },
+
+  setLanguage: async (id, language) => ReferralSchema.parse(await rpc('referral_set_language', { p_id: id, p_language: language })),
 
   setUrgent: async (id, urgent, reason) =>
     ReferralSchema.parse(await rpc('referral_set_urgent', { p_id: id, p_urgent: urgent, p_reason: reason })),

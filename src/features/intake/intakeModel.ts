@@ -63,6 +63,8 @@ export interface IntakeState {
   missing: MissingState;
   /** Why the urgent flag is set. Required when Urgent is ticked. */
   urgentReason: string;
+  /** The language needed. Required when language support is ticked. */
+  languageNote: string;
   booking: BookingState;
 }
 
@@ -88,6 +90,7 @@ export function emptyIntake(today: string): IntakeState {
     templateKey: 'coax_1_standard',
     missing: { ...EMPTY_MISSING },
     urgentReason: '',
+    languageNote: '',
     booking: { ...EMPTY_BOOKING },
   };
 }
@@ -99,7 +102,7 @@ export const FLAG_OPTIONS: Array<{ key: keyof ReferralFlags; label: string; desc
   { key: 'existingPatient', label: 'Existing patient', description: 'Already attends Ethos, so use the existing family text.' },
   { key: 'sibling', label: 'Sibling', description: 'A brother or sister is already on the list or in treatment.' },
   { key: 'hcf', label: 'HCF list, check before calling', description: 'On the HCF do not call list from the tracker.' },
-  { key: 'languageSupport', label: 'Interpreter needed', description: 'Book an interpreter before the first appointment.' },
+  { key: 'languageSupport', label: 'Language support', description: 'Book an interpreter before the first appointment.' },
   { key: 'femaleOrthoRequested', label: 'Female orthodontist requested', description: 'Match where possible.' },
 ];
 
@@ -151,6 +154,9 @@ export function validateIntake(state: IntakeState): Record<string, string> {
   }
   if (state.flags.urgent && !state.urgentReason.trim()) {
     errors['urgentReason'] = 'Say why this is urgent, so the team can prioritise it.';
+  }
+  if (state.flags.languageSupport && !state.languageNote.trim()) {
+    errors['languageNote'] = 'Tell us the language, so an interpreter can be arranged.';
   }
   if (state.booking.enabled) {
     if (!state.booking.edgePatientId.trim()) errors['booking.edgePatientId'] = 'Enter the Edge patient ID.';
@@ -210,6 +216,7 @@ export function toNewReferral(state: IntakeState, now: Date): NewReferral {
     comments: state.comments.trim() || null,
     flags: { ...state.flags },
     urgentReason: state.flags.urgent ? state.urgentReason.trim() || null : null,
+    languageNote: state.flags.languageSupport ? state.languageNote.trim() || null : null,
     assignedTo: state.assignedTo || null,
   };
 }

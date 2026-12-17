@@ -142,8 +142,8 @@ function CadenceForm({ saved, onDirtyChange }: { saved: CadenceSettings } & TabP
         <div className="flex flex-col gap-4">
           <Checkbox
             id="close-unsuccessful"
-            label="Close as unsuccessful after the final text"
-            description="The referral closes when the final call and text are logged with no booking."
+            label="Close as unsuccessful after the 3rd call"
+            description="A referral still being contacted closes as unsuccessful when its 3rd call is logged with any outcome and nothing is booked. It then leaves the work queue."
             checked={draft.closeUnsuccessfulAfterFinal}
             onCheckedChange={(v) => setDraft((d) => ({ ...d, closeUnsuccessfulAfterFinal: v === true }))}
           />

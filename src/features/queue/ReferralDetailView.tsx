@@ -45,13 +45,14 @@ import { LogOutcomeSheet } from './LogOutcomeSheet';
 import { ContactStepper } from './ContactStepper';
 import { SmsComposerDialog } from './SmsComposerDialog';
 import { BookedDialog, ReasonDialog, type ReasonKind } from './StatusDialogs';
+import { LanguageDialog } from './LanguageDialog';
 import { UrgentDialog } from './UrgentDialog';
 import { PatientDetailsPanel } from './PatientDetailsPanel';
 import { OwnerControl } from './OwnerControl';
 import { ReferrerPanel } from './ReferrerPanel';
 import { MAX_FILE_BYTES } from '../intake/intakeFiles';
 
-type DialogKind = 'log' | 'sms' | 'booked' | 'reopen' | 'urgent' | 'delete' | ReasonKind | null;
+type DialogKind = 'log' | 'sms' | 'booked' | 'reopen' | 'urgent' | 'language' | 'delete' | ReasonKind | null;
 
 const FLAG_LABELS: Array<{ key: keyof ReferralFlags; label: string }> = [
   { key: 'urgent', label: 'Urgent' },
@@ -232,6 +233,8 @@ export function ReferralDetailView({ id, backTo = '/referrals', variant = 'page'
     if (!user) return;
     // The urgent flag always needs a reason, so it opens a dialog instead of toggling here.
     if (key === 'urgent') return setDialog('urgent');
+    // Language support always records the language, so it opens a dialog too.
+    if (key === 'languageSupport') return setDialog('language');
     updateReferral.mutate({ id: r.id, patch: { flags: { ...r.flags, [key]: value } }, actorId: user.id });
   };
 
@@ -254,6 +257,14 @@ export function ReferralDetailView({ id, backTo = '/referrals', variant = 'page'
         <div key={flag.key} className="flex flex-col gap-1">
           <Checkbox id={`flag-${flag.key}`} checked={r.flags[flag.key]} onCheckedChange={(v) => toggleFlag(flag.key, v)} label={flag.label} disabled={updateReferral.isPending} />
           {flag.key === 'urgent' && r.flags.urgent && r.urgentReason ? <p className="pl-7 text-sm text-ink-muted">Reason: {r.urgentReason}</p> : null}
+          {flag.key === 'languageSupport' && r.flags.languageSupport ? (
+            <p className="pl-7 text-sm text-ink-muted">
+              Language: {r.languageNote || 'not recorded'}{' '}
+              <button type="button" className="ml-1 text-ink underline underline-offset-2" onClick={() => setDialog('language')}>
+                Change
+              </button>
+            </p>
+          ) : null}
         </div>
       ))}
     </div>
@@ -531,6 +542,7 @@ export function ReferralDetailView({ id, backTo = '/referrals', variant = 'page'
         <ReasonDialog referral={r} kind={dialog} open onOpenChange={(o) => setDialog(o ? dialog : null)} />
       ) : null}
       {dialog === 'urgent' ? <UrgentDialog referral={r} open onOpenChange={(o) => setDialog(o ? 'urgent' : null)} /> : null}
+      {dialog === 'language' ? <LanguageDialog referral={r} open onOpenChange={(o) => setDialog(o ? 'language' : null)} /> : null}
       {dialog === 'delete' ? (
         <Dialog
           open

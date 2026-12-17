@@ -129,6 +129,7 @@ export function useReferrals(query: ReferralQuery) {
     queryKey: queryKeys.referralList(query),
     queryFn: () => data.referrals.list(query),
     placeholderData: keepPreviousData,
+    ...LIVE,
   });
 }
 
@@ -616,6 +617,14 @@ export function useSetUrgent() {
   const invalidate = useInvalidateReferralWorld();
   return useMutation({
     mutationFn: (vars: { id: string; urgent: boolean; reason: string; actorId: string }) => data.referrals.setUrgent(vars.id, vars.urgent, vars.reason, vars.actorId),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetLanguage() {
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: (vars: { id: string; language: string; actorId: string }) => data.referrals.setLanguage(vars.id, vars.language, vars.actorId),
     onSuccess: invalidate,
   });
 }

@@ -48,8 +48,12 @@ export function PatientIdentity({
     return (
       <div className={cn('flex min-w-0 flex-col', className)}>
         <span className="flex min-w-0 items-center gap-2">
+          {urgent ? (
+            <span role="img" aria-label="Urgent" title="Urgent" className="shrink-0 text-base font-bold leading-none text-danger">
+              !
+            </span>
+          ) : null}
           <span className="truncate font-medium text-ink">{listName}</span>
-          {urgent ? <ICONS.flag size={16} strokeWidth={1.5} aria-label="Urgent" className="shrink-0 text-danger" /> : null}
           {possibleDuplicate ? (
             <span className="shrink-0 text-sm text-warn-fg">Possible duplicate</span>
           ) : null}

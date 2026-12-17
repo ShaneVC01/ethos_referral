@@ -368,7 +368,7 @@ select pg_temp.expect_error(format($f$select api.contact_log(jsonb_build_object(
   '25.13 a closed referral cannot take a contact until it is reopened');
 select pg_temp.as_owner();
 
--- The final call that reached the patient does not close the referral, and the settings can switch closing off.
+-- Any outcome on the final call (a booking aside) closes a Contacting referral as unsuccessful, and the settings can switch closing off.
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000e2');
 insert into t_ids select 'c_two', api.referral_create(pg_temp.ref_input('Dan', 'Zzquillcad')) ->> 'id';
 select pg_temp.as_owner();
@@ -377,8 +377,8 @@ select pg_temp.as_user('00000000-0000-0000-0000-0000000000e2');
 select api.contact_log(jsonb_build_object('referralId', (select v from t_ids where k = 'c_two'), 'step', 3, 'channel', 'call', 'outcome', 'spoke_pt_parent'));
 select pg_temp.check_true(
   (api.referral_get((select v from t_ids where k = 'c_two')::uuid) ->> 'currentStep') = '4'
-  and (api.referral_get((select v from t_ids where k = 'c_two')::uuid) ->> 'closedReason') is null,
-  '25.14 reaching the patient on the final call finishes the cadence but does not close the referral');
+  and (api.referral_get((select v from t_ids where k = 'c_two')::uuid) ->> 'closedReason') = 'unsuccessful',
+  '25.14 reaching the patient on the final call still closes the referral as unsuccessful: the cadence is over and nothing was booked');
 select pg_temp.as_owner();
 
 update public.app_settings set close_unsuccessful_after_final = false where id = 'default';

@@ -218,8 +218,8 @@ export interface ReferralDetailsPatch {
   /** Referrer Master ID, or null for no referrer. */
   referrerId?: string | null;
   comments?: string | null;
-  /** Urgent is not set here: it needs a reason, so it goes through setUrgent. */
-  flags?: Partial<Omit<ReferralFlags, 'urgent'>>;
+  /** Urgent and language support are not set here: they need a reason or a language, so they go through setUrgent and setLanguage. */
+  flags?: Partial<Omit<ReferralFlags, 'urgent' | 'languageSupport'>>;
 }
 
 /** Selection for a batch action: explicit ids, or the same query the list is showing (every match, not only the page). */
@@ -337,6 +337,8 @@ export interface QueueQuery extends PageQuery<QueueSortField> {
   orthodontistIds?: string[];
   /** Where the referral was received from. */
   sources?: ReferralSource[];
+  /** Only referrals flagged urgent. */
+  urgentOnly?: boolean;
   /** The instant the queue is evaluated at (the clinic clock). */
   asOf: string;
 }
@@ -418,6 +420,8 @@ export interface ReferralRepository {
    * Sets or clears the urgent flag. A reason is required both ways and is stored on the referral and the audit trail.
    */
   setUrgent(id: string, urgent: boolean, reason: string, actorId: string): Promise<Referral>;
+  /** Sets language support with the language, or clears it when the language is blank. */
+  setLanguage(id: string, language: string, actorId: string): Promise<Referral>;
   /**
    * Creates a referral that is already booked (Edge ID captured). It closes as booked, never enters the queue and
    * sends no Coax. Clinic and orthodontist come from the input and are required.

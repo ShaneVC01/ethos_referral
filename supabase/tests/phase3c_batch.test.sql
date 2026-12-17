@@ -223,8 +223,8 @@ select pg_temp.check_true(
   (select status::text || '/' || coalesce(closed_reason::text, 'open') || '/' || current_step::text from public.referrals where id = pg_temp.tid('s3a')::uuid) = 'unsuccessful/unsuccessful/4',
   '43.5 a no contact outcome on the final step closes the referral as unsuccessful');
 select pg_temp.check_true(
-  (select status::text || '/' || coalesce(closed_reason::text, 'open') || '/' || current_step::text from public.referrals where id = pg_temp.tid('s3b')::uuid) = 'contacting/open/4',
-  '43.6 reaching the patient finishes the cadence and does not close the referral');
+  (select status::text || '/' || coalesce(closed_reason::text, 'open') || '/' || current_step::text from public.referrals where id = pg_temp.tid('s3b')::uuid) = 'unsuccessful/unsuccessful/4',
+  '43.6 reaching the patient on the final call also closes the referral as unsuccessful');
 
 -- Mixed selection: one applies, the others skip with their own reasons
 select pg_temp.as_user('00000000-0000-0000-0000-000000000095');

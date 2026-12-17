@@ -94,12 +94,12 @@ select pg_temp.as_user('00000000-0000-0000-0000-000000000091');
 
 select pg_temp.check_true(
   (api.queue_page('{"search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'counts') @>
-    '{"all":8,"urgent":1,"overdue":4,"today":2,"replies":1,"sms_failed":1,"to_call":1,"upcoming":3,"backlog":1}'::jsonb,
-  '34.1 the counts for every tab are exact (all 8, urgent 1, overdue 4, today 2 (only SMS and calls due today), replies 1 (a text reply only), text failed 1, to call us 1, not due yet 3, backlog 1)');
+    '{"all":7,"urgent":1,"overdue":3,"today":2,"replies":1,"sms_failed":1,"to_call":0,"upcoming":3,"backlog":1}'::jsonb,
+  '34.1 the counts for every tab are exact (all 7, urgent 1, overdue 3, today 2 (only SMS and calls due today), replies 1 (a text reply only), text failed 1, to call us 0 (they are not queue work), not due yet 3, backlog 1)');
 select pg_temp.check_true((api.queue_page('{"asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'counts' ->> 'open')::int >= 8,
   '34.2 the open referrals card counts every open referral');
 
-select pg_temp.check_true((api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 8, '34.3 All lists each open referral once: 5 due, 3 not due yet');
+select pg_temp.check_true((api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 7, '34.3 All lists each referral that still needs contact once: 4 due, 3 not due yet');
 select pg_temp.check_true(
   (select count(*) from jsonb_array_elements(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":1000}'::jsonb) -> 'items') x
    where x ->> 'bucket' in ('backlog') or x ->> 'key' like 'to_call:%') = 0
@@ -107,15 +107,15 @@ select pg_temp.check_true(
   '34.4 All never holds backlog or to call us rows, and lists each referral only once');
 select pg_temp.check_true(
   (select array_agg(split_part(x ->> 'key', ':', 1) order by split_part(x ->> 'key', ':', 1)) from jsonb_array_elements(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":1000}'::jsonb) -> 'items') x)
-  = array['call', 'call', 'coax', 'coax', 'coax', 'ready', 'upcoming', 'upcoming'],
-  '34.5 All holds the cadence row of each due referral, then the not due yet ones (the closed referral is left out)');
+  = array['call', 'call', 'coax', 'coax', 'ready', 'upcoming', 'upcoming'],
+  '34.5 All holds the cadence row of each due referral, then the not due yet ones (closed and To call us referrals are left out)');
 select pg_temp.check_true(
   (api.queue_page('{"group":"urgent","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 1
-  and (api.queue_page('{"group":"overdue","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 4
+  and (api.queue_page('{"group":"overdue","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 3
   and (api.queue_page('{"group":"today","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 2
   and (api.queue_page('{"group":"replies","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 1
   and (api.queue_page('{"group":"sms_failed","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 1
-  and (api.queue_page('{"group":"to_call","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 1
+  and (api.queue_page('{"group":"to_call","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 0
   and (api.queue_page('{"group":"upcoming","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 3
   and (api.queue_page('{"group":"backlog","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 1,
   '34.6 every tab lists the same number of rows its count promises');
@@ -150,9 +150,9 @@ select pg_temp.check_true(
 select pg_temp.check_true(
   exists (select 1 from jsonb_array_elements(api.queue_page('{"group":"backlog","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'items') x
           where x ->> 'bucket' = 'backlog' and x -> 'referral' ->> 'patientFirstName' = 'Bea')
-  and exists (select 1 from jsonb_array_elements(api.queue_page('{"group":"to_call","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'items') x
-          where x ->> 'bucket' = 'to_call' and x -> 'referral' ->> 'patientFirstName' = 'Tess'),
-  '34.11 imported work from before the cutover is the backlog, and to call us has its own tab');
+  and not exists (select 1 from jsonb_array_elements(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":1000}'::jsonb) -> 'items') x
+          where x -> 'referral' ->> 'patientFirstName' = 'Tess'),
+  '34.11 imported work from before the cutover is the backlog, and a To call us referral (Tess) is not queue work at all');
 
 -- The cutover can be moved, and it only ever applies to imported work.
 select pg_temp.as_owner();
@@ -160,7 +160,7 @@ update public.app_settings set queue_cutover_date = date '2030-01-01' where id =
 select pg_temp.as_user('00000000-0000-0000-0000-000000000091');
 select pg_temp.check_true(
   (api.queue_page('{"group":"backlog","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 0
-  and (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 9,
+  and (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) ->> 'total')::int = 8,
   '34.12 with an earlier cutover the imported referral moves from the backlog into today''s work');
 select pg_temp.as_owner();
 update public.app_settings set queue_cutover_date = null where id = 'default';
@@ -175,8 +175,8 @@ select pg_temp.check_true(
   and (api.queue_page('{"group":"all","search":"zzqueue","step":1,"asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'counts' ->> 'all')::int = 1,
   '35.1 the stage filter narrows the rows and the card counts follow it');
 select pg_temp.check_true(
-  (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'stageCounts') = '{"all":8,"0":5,"1":1,"2":1,"3":0}'::jsonb
-  and (api.queue_page('{"group":"all","search":"zzqueue","step":1,"asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'stageCounts' ->> 'all') = '8',
+  (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'stageCounts') = '{"all":7,"0":4,"1":1,"2":1,"3":0}'::jsonb
+  and (api.queue_page('{"group":"all","search":"zzqueue","step":1,"asOf":"2030-03-20T01:00:00Z"}'::jsonb) -> 'stageCounts' ->> 'all') = '7',
   '35.2 the stage pill counts follow the group, owner and search, but not the stage itself');
 select pg_temp.check_true(
   (api.queue_page(jsonb_build_object('group', 'all', 'search', 'zzqueue', 'asOf', '2030-03-20T01:00:00Z',
@@ -184,11 +184,11 @@ select pg_temp.check_true(
   '35.3 the owner filter finds work for the person who logged the latest contact (Dina, Dex and Rex)');
 select pg_temp.check_true(
   (select array_agg(x ->> 'bucket' order by ord) from jsonb_array_elements(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":1000}'::jsonb) -> 'items') with ordinality t(x, ord))
-    = array['ready', 'coax_due', 'coax_due', 'coax_due', 'call_day1', 'call_day14', 'coax_due', 'coax_due'],
+    = array['ready', 'coax_due', 'coax_due', 'call_day1', 'call_day14', 'coax_due', 'coax_due'],
   '35.4a with no sort the order is the bucket order, and the not due yet rows come last');
 select pg_temp.check_true(
   (select array_agg(x ->> 'overdue' order by ord) from jsonb_array_elements(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":1000}'::jsonb) -> 'items') with ordinality t(x, ord)
-   where x ->> 'bucket' = 'coax_due') = array['true', 'true', 'false', 'false', 'false'],
+   where x ->> 'bucket' = 'coax_due') = array['true', 'false', 'false', 'false'],
   '35.4b within a bucket the overdue rows come first');
 select pg_temp.check_true(
   (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","sort":"due"}'::jsonb) -> 'items' -> 0 ->> 'dueAt')::timestamptz = timestamptz '2030-03-10T01:00:00Z'
@@ -196,12 +196,12 @@ select pg_temp.check_true(
   '35.5 sorting by due time goes both ways and leaves rows with no due time last');
 select pg_temp.check_true(
   (select count(*) from unnest(array['patient', 'type', 'loc', 'referrer', 'received', 'sms', 'progress', 'next', 'due', 'owner']) f
-   where (api.queue_page(jsonb_build_object('group', 'all', 'search', 'zzqueue', 'asOf', '2030-03-20T01:00:00Z', 'sort', f)) ->> 'total')::int = 8) = 10,
+   where (api.queue_page(jsonb_build_object('group', 'all', 'search', 'zzqueue', 'asOf', '2030-03-20T01:00:00Z', 'sort', f)) ->> 'total')::int = 7) = 10,
   '35.6 every queue sort field runs');
 select pg_temp.check_true(
   jsonb_array_length(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":3,"offset":3}'::jsonb) -> 'items') = 3
-  and (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":3,"offset":6}'::jsonb) ->> 'total')::int = 8
-  and jsonb_array_length(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":3,"offset":6}'::jsonb) -> 'items') = 2,
+  and (api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":3,"offset":6}'::jsonb) ->> 'total')::int = 7
+  and jsonb_array_length(api.queue_page('{"group":"all","search":"zzqueue","asOf":"2030-03-20T01:00:00Z","limit":3,"offset":6}'::jsonb) -> 'items') = 1,
   '35.7 the queue pages on the server and the total still counts every match');
 select pg_temp.check_true((api.queue_page('{"limit":5000}'::jsonb) ->> 'limit')::int = 1000 and (api.queue_page('{}'::jsonb) ->> 'limit')::int = 100,
   '35.8 the page is 100 by default and never above 1,000');

@@ -188,6 +188,8 @@ export const ReferralSchema = z.object({
   flags: ReferralFlagsSchema,
   /** Why the urgent flag was set. Null when not urgent. Required when the flag is set through the app. */
   urgentReason: nullable(z.string()).optional(),
+  /** The language the patient needs, recorded with the language support flag. Null when none was entered. */
+  languageNote: nullable(z.string()).optional(),
   edgePatientId: nullable(z.string()), // entered when booked in Edge
   bookedAt: nullable(isoDateTime),
   status: z.enum(REFERRAL_STATUSES),
@@ -249,6 +251,8 @@ export const NewContactAttemptSchema = ContactAttemptSchema.omit({ id: true, at:
   smsMessageId: nullable(id).optional(),
   /** No-contact outcomes on steps 1 to 3 send that step's Coax text. Default true. Set false to skip it. */
   sendSms: z.boolean().optional(),
+  /** Set when a referral outcome is applied straight after, so a 3rd call does not close the referral as unsuccessful first. */
+  keepOpen: z.boolean().optional(),
 });
 export type NewContactAttempt = z.infer<typeof NewContactAttemptSchema>;
 

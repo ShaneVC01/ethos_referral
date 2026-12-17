@@ -1,3 +1,4 @@
+import { useLiveRefresh } from '@/data/useLiveRefresh';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -45,6 +46,7 @@ export function AppShell() {
   const inbox = useSmsMessages({ needsReview: true, limit: 1 }, canInbox);
   // Sidebar badge: replies nobody has read yet. The server returns the total, not a page.
   const unreadInbox = useSmsMessages({ direction: 'inbound', needsReview: true, unreadOnly: true, limit: 1 }, canInbox);
+  useLiveRefresh(!!user);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);

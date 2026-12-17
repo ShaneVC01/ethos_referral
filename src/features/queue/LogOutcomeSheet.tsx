@@ -110,6 +110,8 @@ export function LogOutcomeSheet({ referral, cadence, open, onOpenChange, step: s
             // Today stays unset so the server stamps the moment. An earlier day is a call made before it was logged.
             at: callDate && callDate !== today ? new Date(`${callDate}T09:00:00+10:00`).toISOString() : undefined,
             sendSms: false,
+            // A referral outcome follows, so a 3rd call must not close it as unsuccessful first.
+            keepOpen: !!outcome,
           },
           actorId: user.id,
         });
