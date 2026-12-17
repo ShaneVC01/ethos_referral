@@ -1,3 +1,4 @@
+import { version } from '../../package.json';
 import { useLiveRefresh } from '@/data/useLiveRefresh';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -189,6 +190,9 @@ export function AppShell() {
             );
           })}
         </nav>
+        <p className="shrink-0 pb-3 text-center text-xs text-ink-muted" aria-label={`Version ${version}`}>
+          {version}
+        </p>
       </aside>
 
       <OfflineBanner />

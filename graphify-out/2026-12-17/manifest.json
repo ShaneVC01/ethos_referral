@@ -288,9 +288,9 @@
     "semantic_hash": "63a56757382021904d6914f8b44c7233"
   },
   "src/domain/permissions.ts": {
-    "mtime": 1796676771.907984,
-    "seen": 1796676947.304186,
-    "ast_hash": "e922ee453945d42533c1c1e53c0fa641",
+    "mtime": 1797491016.257087,
+    "seen": 1797491442.4438782,
+    "ast_hash": "50a474232b2b1ddbb0b872b795dc441b",
     "semantic_hash": ""
   },
   "src/domain/templates.ts": {
@@ -426,9 +426,9 @@
     "semantic_hash": ""
   },
   "src/features/queue/BatchMenu.tsx": {
-    "mtime": 1797336793.1014264,
-    "seen": 1797337025.5285168,
-    "ast_hash": "51d7a6eb149bd98a9d2d1ac541d810ca",
+    "mtime": 1797491038.7438085,
+    "seen": 1797491442.443914,
+    "ast_hash": "f0321ac19ab83f0251fa6978cddb2b9f",
     "semantic_hash": ""
   },
   "src/features/queue/ContactStepper.tsx": {
@@ -486,9 +486,9 @@
     "semantic_hash": "0f4f309445d501cf1928b40e1c9b3d50"
   },
   "src/features/queue/ReferralsWorkspace.tsx": {
-    "mtime": 1797487667.4052987,
-    "seen": 1797487891.8179367,
-    "ast_hash": "f8b2ef90014cd03f0466d64c8be2be3e",
+    "mtime": 1797491057.0923316,
+    "seen": 1797491442.4439325,
+    "ast_hash": "aba373136489552f5337ec8dd5a334d0",
     "semantic_hash": ""
   },
   "src/features/queue/SmsComposerDialog.tsx": {
@@ -822,9 +822,9 @@
     "semantic_hash": ""
   },
   "supabase/README.md": {
-    "mtime": 1797490300.5400035,
-    "seen": 1797490650.3461392,
-    "ast_hash": "88f0a119c02177795df46b507334235a",
+    "mtime": 1797491239.2245798,
+    "seen": 1797491442.4442017,
+    "ast_hash": "a0ed47bb702cea4d044e95117d079022",
     "semantic_hash": ""
   },
   "public/brand/ethos-logo.png": {
@@ -876,9 +876,9 @@
     "semantic_hash": ""
   },
   "scripts/check-permissions.mjs": {
-    "mtime": 1796676771.908501,
-    "seen": 1796676947.3041208,
-    "ast_hash": "ac25c1b9009efedab8c6a79acb037d8d",
+    "mtime": 1797491016.257087,
+    "seen": 1797491442.4437742,
+    "ast_hash": "828819c1e9ed1b98a83553396766de91",
     "semantic_hash": ""
   },
   "scripts/db-test.mjs": {
@@ -990,9 +990,9 @@
     "semantic_hash": ""
   },
   "supabase/tests/phase1_access.test.sql": {
-    "mtime": 1797290551.5208938,
-    "seen": 1797290969.0159206,
-    "ast_hash": "028a54936234b507f52c11c1d4d0607c",
+    "mtime": 1797491201.3712287,
+    "seen": 1797491442.4441452,
+    "ast_hash": "4fcf542f94a866bfb3f1efdb097c4ea3",
     "semantic_hash": ""
   },
   ".playwright-mcp/register-validation.png": {
@@ -1050,9 +1050,9 @@
     "semantic_hash": ""
   },
   "supabase/tests/phase2c_referrals.test.sql": {
-    "mtime": 1797485378.277899,
-    "seen": 1797485931.8203962,
-    "ast_hash": "f8ae253a885fe120ebe236b4be6869a5",
+    "mtime": 1797491201.3702283,
+    "seen": 1797491442.4441495,
+    "ast_hash": "942b3a19d7c2d992ae892dcf3634dc69",
     "semantic_hash": ""
   },
   "src/data/supabase/messages.ts": {
@@ -1068,9 +1068,9 @@
     "semantic_hash": ""
   },
   "supabase/tests/phase2d_checks.test.sql": {
-    "mtime": 1797209848.2660015,
-    "seen": 1797209999.117413,
-    "ast_hash": "47e64eb3b5e44cab87c246e1a43b0d03",
+    "mtime": 1797491201.3702283,
+    "seen": 1797491442.4441507,
+    "ast_hash": "35dcce0fb156eb6008ede197ff9ce0dd",
     "semantic_hash": ""
   },
   "supabase/migrations/0010_queue.sql": {
@@ -1104,9 +1104,9 @@
     "semantic_hash": ""
   },
   "supabase/tests/phase3c_batch.test.sql": {
-    "mtime": 1797485378.2788868,
-    "seen": 1797485931.820402,
-    "ast_hash": "16c7ec2d985af8dde20a9838c61a895d",
+    "mtime": 1797491201.3712287,
+    "seen": 1797491442.444155,
+    "ast_hash": "bfcab04c2636b53f3eab10dc98217616",
     "semantic_hash": ""
   },
   "supabase/migrations/0013_manual_texts.sql": {
@@ -1821,6 +1821,18 @@
     "mtime": 1797490243.7119944,
     "seen": 1797490650.346102,
     "ast_hash": "b78dd317e040296b90db120fef0fa0f1",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/0070_export_permission.sql": {
+    "mtime": 1797491016.2076557,
+    "seen": 1797491442.4441388,
+    "ast_hash": "c9052d4f79a232a9f40e174ec07c15a2",
+    "semantic_hash": ""
+  },
+  "supabase/tests/phase4k_export_permission.test.sql": {
+    "mtime": 1797491151.5888557,
+    "seen": 1797491442.444188,
+    "ast_hash": "86607b08f5331febe88b3313aaa56c69",
     "semantic_hash": ""
   },
   "package-lock.json": {
