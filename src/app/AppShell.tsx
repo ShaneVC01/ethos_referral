@@ -11,7 +11,7 @@ import { canDo } from '@/domain';
 import { useAuth, ROLE_LABELS } from './auth';
 import { NAV_GROUPS, navForUser, type NavGroup, type NavItem } from './nav';
 import { useReferrerNotifications } from '@/data/hooks';
-import { CommandPalette } from './CommandPalette';
+import { HeaderSearch } from './HeaderSearch';
 import { IdleLock } from './IdleLock';
 import { OfflineBanner } from './OfflineBanner';
 
@@ -47,14 +47,13 @@ export function AppShell() {
   // Sidebar badge: replies nobody has read yet. The server returns the total, not a page.
   const unreadInbox = useSmsMessages({ direction: 'inbound', needsReview: true, unreadOnly: true, limit: 1 }, canInbox);
   useLiveRefresh(!!user);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileSearch, setMobileSearch] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
   const items = user ? navForUser(user) : [];
   const bottomItems = items.filter((i) => i.bottom);
   const firstGroup = NAV_GROUPS.find((g) => items.some((i) => i.group === g && i.sidebar !== false));
-  const current = items.find((item) => isActive(item, location.pathname)) ?? null;
   // Inbox count: replies to action and failed texts, the two things Inbox needs a person for.
   const inboxCount = inbox.data?.total ?? 0;
   const unreadCount = unreadInbox.data?.total ?? 0;
@@ -62,14 +61,9 @@ export function AppShell() {
   const notices = useReferrerNotifications(undefined, undefined, canNotices);
   const unsentNotices = useMemo(() => (notices.data ?? []).filter((n) => n.status === 'pending').length, [notices.data]);
 
-  // Global keys: Ctrl+K (or Cmd+K) opens the palette. "n" starts a new referral when not typing.
+  // Global key: "n" starts a new referral when not typing.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setPaletteOpen((o) => !o);
-        return;
-      }
       const target = e.target as HTMLElement | null;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
       if (canNew && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'n') {
@@ -117,19 +111,16 @@ export function AppShell() {
         </Link>
 
         <div className="flex min-w-0 flex-1 justify-center">
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            aria-label="Search patients, phone numbers, referrers or reference (Ctrl K)"
-            className="hidden h-10 w-full max-w-xl items-center gap-2 rounded-control border border-white/15 bg-white/10 px-3 text-left text-sm text-white/80 hover:bg-white/15 md:flex"
-          >
-            <ICONS.search size={16} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
-            <span className="min-w-0 flex-1 truncate">Search patients, phone numbers, referrers...</span>
-            <kbd className="hidden rounded border border-white/25 px-1.5 text-xs md:inline">Ctrl K</kbd>
-          </button>
+          <HeaderSearch className="hidden md:block" />
         </div>
 
-        <IconButton icon="search" aria-label="Search patients, phone numbers, referrers" className="text-white hover:bg-white/10 md:hidden" onClick={() => setPaletteOpen(true)} />
+        <IconButton icon="search" aria-label="Search patients" className="text-white hover:bg-white/10 md:hidden" onClick={() => setMobileSearch(true)} />
+        {mobileSearch ? (
+          <div className="absolute inset-0 z-40 flex items-center gap-2 bg-bar px-3 md:hidden">
+            <HeaderSearch autoFocus onDone={() => setMobileSearch(false)} className="max-w-none flex-1" />
+            <IconButton icon="close" aria-label="Close search" className="text-white hover:bg-white/10" onClick={() => setMobileSearch(false)} />
+          </div>
+        ) : null}
         <div className="flex shrink-0 items-center gap-2">
           {canNew ? (
             <Link
@@ -211,17 +202,6 @@ export function AppShell() {
         )}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-5 px-4 py-4 md:px-6 md:py-6">
-          {current ? (
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-sm text-ink-muted">
-              <Link to="/" className="hover:text-ink">
-                Home
-              </Link>
-              <ICONS.chevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
-              <span aria-current="page" className="text-ink">
-                {current.label}
-              </span>
-            </nav>
-          ) : null}
           <Outlet />
         </div>
       </main>
@@ -265,7 +245,6 @@ export function AppShell() {
         </div>
       </Sheet>
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={items} />
       <IdleLock minutes={settings.data?.idleLockMinutes ?? 15} />
       <Toaster />
     </div>

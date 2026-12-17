@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { SOURCE_META, STATUS_META, REFERRAL_SOURCES, REFERRAL_STATUSES, formatMonth, isOpenStatus, monthOfRange, monthRange, nextAction, type ReferralSource, type ReferralStatus } from '@/domain';
+import { SOURCE_META, canDo, STATUS_META, REFERRAL_SOURCES, REFERRAL_STATUSES, formatMonth, isOpenStatus, monthOfRange, monthRange, nextAction, type ReferralSource, type ReferralStatus } from '@/domain';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Field, Input } from '@/components/ui/forms';
 import { MonthPicker } from '@/components/ui/month-picker';
@@ -360,9 +360,11 @@ export function ReferralsWorkspace() {
           title="Referrals"
           description={`${total} ${total === 1 ? 'referral' : 'referrals'} in this view. Press j and k to move, Enter to open, / to search.`}
           actions={
-            <Button variant="secondary" icon="download" onClick={() => void exportCsv()}>
-              Export CSV
-            </Button>
+            canDo(user, 'referral.export') ? (
+              <Button variant="secondary" icon="download" onClick={() => void exportCsv()}>
+                Export CSV
+              </Button>
+            ) : undefined
           }
         />
 

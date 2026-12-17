@@ -260,11 +260,11 @@ export function useAudit(entityId?: string) {
 }
 
 /** Referrals whose patient name or phone matches a search, for duplicate checks. Empty search does not run. */
-export function useReferralMatches(search: string, enabled = true) {
+export function useReferralMatches(search: string, enabled = true, limit = 50) {
   const q = search.trim();
   return useQuery({
-    queryKey: ['referrals', 'matches', q] as const,
-    queryFn: () => data.referrals.list({ search: q, limit: 50 }),
+    queryKey: ['referrals', 'matches', q, limit] as const,
+    queryFn: () => data.referrals.list({ search: q, limit }),
     enabled: enabled && q.length > 0,
     placeholderData: keepPreviousData,
   });

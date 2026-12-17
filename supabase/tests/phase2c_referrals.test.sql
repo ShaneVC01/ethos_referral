@@ -54,6 +54,8 @@ select pg_temp.expect_error($$select api.referral_create('{}'::jsonb)$$, '42501'
 select pg_temp.expect_error($$select api.contact_log('{}'::jsonb)$$, '42501', '19.4 anon cannot log a contact');
 select pg_temp.expect_error($$select api.referrals_export_csv()$$, '42501', '19.5 anon cannot export');
 select pg_temp.as_owner();
+-- CSV export is its own permission (0070). These suites export as a manager or an agent, so grant it for the run.
+insert into public.role_permissions (role_key, permission_key) values ('manager', 'referral.export'), ('agent', 'referral.export') on conflict do nothing;
 
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000e3');
 select pg_temp.expect_error($$select api.referrals_list()$$, '42501', '19.6 a deactivated user lists no referrals');

@@ -18,6 +18,7 @@ export const PERMISSIONS = [
   'referral.create',
   'referral.edit',
   'referral.batch',
+  'referral.export',
   'contact.log',
   'sms.send',
   'sms.review',

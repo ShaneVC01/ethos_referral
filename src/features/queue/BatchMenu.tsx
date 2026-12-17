@@ -2,11 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Popover } from '@/components/ui/overlays';
 import { ICONS, type UiIconName } from '@/components/ui/icons';
+import { canDo } from '@/domain';
 import type { BatchDialogKind } from './BatchDialog';
+import { useSessionUser } from './queue-hooks';
 
 /** The rest of the batch actions, and the ones that cannot be batched, with the reason for each. */
 export function BatchMoreMenu({ onPick }: { onPick: (kind: BatchDialogKind) => void }) {
   const [open, setOpen] = useState(false);
+  const canExport = canDo(useSessionUser(), 'referral.export');
   const pick = (kind: BatchDialogKind) => {
     setOpen(false);
     onPick(kind);
@@ -32,9 +35,11 @@ export function BatchMoreMenu({ onPick }: { onPick: (kind: BatchDialogKind) => v
         <MenuItem onSelect={() => pick('close_unsuccessful')} icon="x">
           Close as unsuccessful
         </MenuItem>
-        <MenuItem onSelect={() => pick('export_csv')} icon="download">
-          Export to CSV
-        </MenuItem>
+        {canExport ? (
+          <MenuItem onSelect={() => pick('export_csv')} icon="download">
+            Export to CSV
+          </MenuItem>
+        ) : null}
         <div className="mt-2 flex flex-col gap-1 border-t border-line-subtle pt-2" role="none">
           <p className="px-2 text-sm text-ink-muted">One at a time only:</p>
           <DisabledMenuItem icon="check" reason="Each booking has its own booking date.">

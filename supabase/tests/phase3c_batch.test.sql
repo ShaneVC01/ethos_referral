@@ -96,6 +96,8 @@ select pg_temp.mk('x', '=SUM(1)', '{}', 0);
 select api.referral_change_status(pg_temp.tid('dnc')::uuid, '{"status":"do_not_contact","reason":"Asked not to be contacted"}'::jsonb);
 select api.referral_change_status(pg_temp.tid('clo')::uuid, '{"status":"booked","edgePatientId":"E1"}'::jsonb);
 select pg_temp.as_owner();
+-- CSV export is its own permission (0070). These suites export as a manager or an agent, so grant it for the run.
+insert into public.role_permissions (role_key, permission_key) values ('manager', 'referral.export'), ('agent', 'referral.export') on conflict do nothing;
 
 -- ---------------------------------------------------------------------------
 -- 40. Who may run a batch

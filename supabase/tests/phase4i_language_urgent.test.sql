@@ -63,3 +63,11 @@ select internal.public_referral_create(jsonb_build_object(
   'attachments', '[]'::jsonb, 'consent', true));
 select pg_temp.check_true((select language_note = 'Arabic' and flag_language_support from public.referrals where patient_last_name = 'Zzlangpub'), '4.1 the public form stores the language');
 select pg_temp.check_true((select urgent_reason = 'Swelling' and flag_urgent from public.referrals where patient_last_name = 'Zzlangpub'), '4.2 and the urgent reason');
+
+-- 5. The All referrals search finds a patient by email (migration 0069).
+select pg_temp.as_owner();
+update public.referrals set email = 'Pat.Zzmail@Example.com' where patient_last_name = 'Zzlangpub';
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+select pg_temp.check_true((api.referrals_list(jsonb_build_object('search', 'pat.zzmail@example.com')) ->> 'total')::int = 1, '5.1 an email address finds the patient, whatever its case');
+select pg_temp.check_true((api.referrals_list(jsonb_build_object('search', 'zzmail@')) ->> 'total')::int = 1, '5.2 part of an address finds them too');
+select pg_temp.check_true((api.referrals_list(jsonb_build_object('search', 'nobody@nowhere.test')) ->> 'total')::int = 0, '5.3 an address nobody has finds nothing');

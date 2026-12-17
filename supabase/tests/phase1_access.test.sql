@@ -52,9 +52,9 @@ select pg_temp.expect_error($$select public.authorize('referral.view')$$, '42501
 select pg_temp.as_owner();
 
 select pg_temp.check_true(
-  not exists (select 1 from public.role_permissions where role_key = 'manager' and permission_key in ('users.manage', 'roles.manage'))
-  and (select count(*) from public.role_permissions where role_key = 'manager') = (select count(*) from public.permissions) - 2,
-  '2.9 manager holds every permission except users.manage and roles.manage');
+  not exists (select 1 from public.role_permissions where role_key = 'manager' and permission_key in ('users.manage', 'roles.manage', 'referral.export'))
+  and (select count(*) from public.role_permissions where role_key = 'manager') = (select count(*) from public.permissions) - 3,
+  '2.9 manager holds every permission except users.manage, roles.manage and referral.export');
 select pg_temp.check_true(
   (select count(*) from public.role_permissions where role_key = 'admin') = (select count(*) from public.permissions),
   '2.10 admin holds every permission');

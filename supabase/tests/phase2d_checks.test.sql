@@ -79,6 +79,8 @@ insert into public.sms_messages (referral_id, direction, body, status, needs_rev
 select pg_temp.as_anon();
 select pg_temp.expect_error($$select api.sms_list()$$, '42501', '31.1 anon cannot read texts');
 select pg_temp.as_owner();
+-- CSV export is its own permission (0070). These suites export as a manager or an agent, so grant it for the run.
+insert into public.role_permissions (role_key, permission_key) values ('manager', 'referral.export'), ('agent', 'referral.export') on conflict do nothing;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b2');
 select pg_temp.expect_error($$select api.sms_list()$$, '42501', '31.2 a deactivated user reads no texts');
 select pg_temp.as_owner();
