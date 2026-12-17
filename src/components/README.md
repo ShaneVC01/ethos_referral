@@ -34,6 +34,9 @@ Conventions:
   `<Combobox label="Referrer" value={id} selectedLabel={name} options={results} loading={isFetching} onInputChange={setQuery} onChange={(v) => setId(v)} />`
 - **DatePicker**: typed DD/MM/YYYY date with validation on blur. Value is 'YYYY-MM-DD'.
   `<DatePicker label="Date of birth" value={dob} max={today} onChange={setDob} />`
+- **MonthPicker**: a whole month chosen from a list, newest first ("March 2026"). Value is 'YYYY-MM' or null. Same select as the
+  other filters. `monthRange` and `monthOfRange` in the domain helpers turn it into the received from and to days.
+  `<MonthPicker label="Month" value={month} max={thisMonth} onChange={setMonth} />`
 
 ## Status and identity: `ui/badges.tsx`, `ui/patient-identity.tsx`, `ui/step-tracker.tsx`
 
@@ -43,13 +46,15 @@ Conventions:
 - **OutcomeBadge**: contact outcome. `<OutcomeBadge outcome="lm_coax_sent" />`
 - **SmsStatusBadge**: text message status. `<SmsStatusBadge status="failed" />`
 - **UrgentBadge**: urgent flag. `<UrgentBadge />`
-- **PatientIdentity**: name, DOB, age group and phone together. Use `variant="row"` in lists with `maskPhone`.
+- **PatientIdentity**: name, DOB, age group and phone together. Use `variant="row"` in lists with `maskPhone`. Rows read "Last, First".
   `<PatientIdentity firstName="Ava" lastName="Lee" dob="2015-03-02" ageGroup="C" phone="0412345678" />`
 - **StepTracker**: cadence progress. `<StepTracker stageIndex={trackerStageIndex(referral)} closed={!!referral.closedReason} />`
 
 ## Data display: `ui/data-table.tsx`, `ui/timeline.tsx`, `ui/surfaces.tsx`
 
 - **DataTable**: virtualised table with sticky header, j, k and Enter keys, and density toggle. Pass `renderCard` for phones. **Server paging is the default for repository lists**: pass `pagination={list.pagination(total)}` from `useServerList` (`src/data/use-server-list.ts`) and the table sorts manually and shows the Pager (100 per page). In that mode a column sorts only when it has `meta: { sortField }`. Without `pagination` (small in-memory lists only) it sorts client side from `accessorFn`. Headings always show an arrow indicator and `aria-sort`. See DESIGN.md 10.3.
+- **ViewCards** (`ui/view-cards.tsx`): the view selector at the top of every list page (DESIGN.md 10.2). Items `{ id, label, count, tone?, hint? }`, `value`, `onChange`. Counts must come from the server and must not depend on the selected card.
+  `<ViewCards label="Referral views" items={viewCards} value={view} onChange={setView} />`
 - **Pager**: rendered by DataTable in server mode; exported for custom list layouts.
   `{ id: 'due', header: 'Due', accessorFn: (r) => r.dueAt ?? undefined, cell: ... }`
   `<DataTable caption="Referrals" data={page.items} columns={columns} getRowId={(r) => r.id} onRowActivate={open} sorting={list.sorting} onSortingChange={list.setSorting} pagination={list.pagination(page.total)} itemNoun="referrals" />`
@@ -106,8 +111,15 @@ Conventions:
 - **PillFilter**: fully rounded filter button with an optional count. Use for bucket bars and sub-filters.
   `<PillFilter label="Calls due" icon="phone" count={19} active={active} onClick={select} />`
 
+## Editing: `ui/inline-edit.tsx`, `ui/batch-selection.tsx`
+
+- **InlineEdit**: one field that edits in place. One click or the field's shortcut opens it. Enter or blur saves, Escape cancels, "Saved" shows briefly, errors stay under the field with focus kept. Pass `format` (typing mask), `parse` (draft to stored value, or an error), `stored` (the stored value when it differs from the editor text) and `onSave`. `openSignal` opens it from outside.
+  `<InlineEdit label="Phone" value={r.phone ?? ''} format={formatPhoneDraft} parse={parsePhone} onSave={(v) => save({ phone: v })} openSignal={phoneSignal} />`
+- **Bulk actions**: `SelectionProvider` with `useRowSelection`, `RowSelectCheckbox` and `PageSelectCheckbox` in the table, and `BatchBar` above it. Pattern in DESIGN.md 10.4. Dialog and menu: `features/queue/BatchDialog.tsx` (`BatchDialog`, `SkippedDialog`, `notifyBatchResult`) and `features/queue/BatchMenu.tsx` (`BatchMoreMenu`).
+- **Referrer forms**: `features/referrers/ReferrerForm.tsx` exports `ReferrerFormSheet` (add or edit a referrer, practice typeahead with inline create) and `PracticeFormSheet`.
+
 ## Drawer: `features/queue/ReferralDrawer.tsx`
 
-- **ReferralDrawer**: the referral record beside a list. 520px on desktop (pushes the list), full screen below 1024px. Escape closes.
-  `<ReferralDrawer id={referralId} focusItem={item} onClose={close} />`
+- **ReferralDrawer**: the referral record as a slide-over from the right, over the list (560 to 720px, full width on phones). Built on `Sheet` with `size="wide"` and `headerActions`. Keep it mounted with `id` set to null when closed, so the exit animation runs. Escape closes.
+  `<ReferralDrawer id={referralId ?? null} focusItem={item} onClose={close} />`
 

@@ -13,6 +13,24 @@ export function useSaveTemplate() {
   });
 }
 
+/** Adds a template of the person's own. */
+export function useCreateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { name: string; body: string; actorId: string }) => data.sms.createTemplate({ name: vars.name, body: vars.body }, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.smsTemplates }),
+  });
+}
+
+/** Deletes a template. The database refuses while a cadence step sends it. */
+export function useDeleteTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { key: string; actorId: string }) => data.sms.deleteTemplate(vars.key, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.smsTemplates }),
+  });
+}
+
 /** Replaces clinic, orthodontist, alias or roster collections. */
 export function useUpdateLookups() {
   const qc = useQueryClient();

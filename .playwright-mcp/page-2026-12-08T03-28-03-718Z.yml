@@ -1,0 +1,183 @@
+- generic [ref=f48e3]:
+  - banner [ref=f48e4]:
+    - img "Ethos Orthodontics" [ref=f48e5]
+  - main [ref=f48e6]:
+    - form "refer a patient" [ref=f48e7]:
+      - generic [ref=f48e8]:
+        - text: Leave this field empty
+        - textbox [ref=f48e9]
+      - heading "refer a patient" [level=1] [ref=f48e10]
+      - paragraph [ref=f48e11]: Welcome to Ethos Orthodontics. Choose what you are sending, then fill in the form and submit it once. It takes about three minutes. Nothing is saved on this device, so keep this page open until you submit.
+      - region "Get started" [ref=f48e12]:
+        - heading "Get started" [level=2] [ref=f48e13]:
+          - generic [aria-hidden] [ref=f48e14]: "1"
+          - text: Get started
+        - group "Are you submitting this for:" [ref=f48e16]:
+          - generic [ref=f48e18] [cursor=pointer]:
+            - radio "New patient appointment request You are the patient, or the parent or guardian, and want to book an appointment." [ref=f48e19]
+            - generic [ref=f48e20]:
+              - generic [ref=f48e21]: New patient appointment request
+              - generic [ref=f48e22]: You are the patient, or the parent or guardian, and want to book an appointment.
+          - generic [ref=f48e23] [cursor=pointer]:
+            - radio "Referring a patient You are a dentist or practice referring a patient to Ethos." [checked] [ref=f48e24]
+            - generic [ref=f48e25]:
+              - generic [ref=f48e26]: Referring a patient
+              - generic [ref=f48e27]: You are a dentist or practice referring a patient to Ethos.
+      - region "Who are you referring to" [ref=f48e28]:
+        - heading "Who are you referring to" [level=2] [ref=f48e29]:
+          - generic [aria-hidden] [ref=f48e30]: "2"
+          - text: Who are you referring to
+        - paragraph [ref=f48e31]: The orthodontist, the branch or both, and the day of the referral.
+        - generic [ref=f48e32]:
+          - generic [ref=f48e33]:
+            - generic [ref=f48e34]:
+              - generic [ref=f48e35]: Orthodontist
+              - combobox "Orthodontist" [ref=f48e36]:
+                - option "Choose one" [selected]
+                - option "Anna Chang"
+                - option "Catherine O'Shea"
+                - option "Julia Dando"
+                - option "Kate Barker"
+                - option "Katherine Thompson"
+                - option "Keith Chan"
+                - option "Kent Farmer"
+                - option "Kwok Ki Ling"
+                - option "Marcus Tod"
+                - option "Melissa Nguyen"
+                - option "Nadine McGiffin"
+                - option "Oscar Renison"
+                - option "Shari Prove"
+                - option "Ting Lin"
+                - option "Zak Sullivan"
+            - generic [ref=f48e37]:
+              - generic [ref=f48e38]: Branch
+              - combobox "Branch" [ref=f48e39]:
+                - option "Choose one" [selected]
+                - option "Browns Plains"
+                - option "Carindale"
+                - option "Clayfield"
+                - option "Cleveland"
+                - option "Ferny Hills"
+                - option "Loganholme"
+                - option "Noosa"
+                - option "North Lakes"
+                - option "Redcliffe"
+                - option "Toowong"
+                - option "Townsville"
+                - option "Upper Coomera"
+                - option "Upper Mt Gravatt"
+            - generic [ref=f48e40]:
+              - generic [ref=f48e41]: Date of referral
+              - generic [ref=f48e42]:
+                - textbox "Date of referral" [ref=f48e43]:
+                  - /placeholder: DD/MM/YYYY
+                - button "Choose a date from the calendar" [active] [ref=f48e44]
+          - paragraph [ref=f48e48]: Choose an orthodontist, a branch or both. The date is today unless you are entering an earlier referral.
+      - region "Patient details" [ref=f48e49]:
+        - heading "Patient details" [level=2] [ref=f48e50]:
+          - generic [aria-hidden] [ref=f48e51]: "3"
+          - text: Patient details
+        - generic [ref=f48e52]:
+          - generic [ref=f48e53]:
+            - generic [ref=f48e54]:
+              - generic [ref=f48e55]: First name
+              - textbox "First name" [ref=f48e56]
+            - generic [ref=f48e57]:
+              - generic [ref=f48e58]: Last name
+              - textbox "Last name" [ref=f48e59]
+          - generic [ref=f48e60]:
+            - generic [ref=f48e61]:
+              - generic [ref=f48e62]: Date of birth
+              - paragraph [ref=f48e63]: For example 04/11/2014.
+              - textbox "Date of birth" [ref=f48e64]:
+                - /placeholder: DD/MM/YYYY
+            - generic [ref=f48e65]:
+              - generic [ref=f48e66]: Mobile number
+              - paragraph [ref=f48e67]: We text the patient from this number.
+              - textbox "Mobile number" [ref=f48e68]:
+                - /placeholder: 04xx xxx xxx
+          - generic [ref=f48e69]:
+            - generic [ref=f48e70]: Email address(optional)
+            - textbox "Email address(optional)" [ref=f48e71]
+          - generic [ref=f48e72]:
+            - generic [ref=f48e73]: Street address
+            - textbox "Street address" [ref=f48e74]
+          - generic [ref=f48e75]:
+            - generic [ref=f48e76]:
+              - generic [ref=f48e77]: Suburb
+              - textbox "Suburb" [ref=f48e78]
+            - generic [ref=f48e79]:
+              - generic [ref=f48e80]: Postcode(optional)
+              - textbox "Postcode(optional)" [ref=f48e81]
+          - generic [ref=f48e82]:
+            - generic [ref=f48e83]:
+              - generic [ref=f48e84]: Comments
+              - paragraph [ref=f48e85]: The reason for the referral and anything we should know.
+              - textbox "Comments" [ref=f48e86]
+            - paragraph [ref=f48e87]: 0 of 1,000
+          - group "Anything we should arrange?" [ref=f48e88]:
+            - generic [ref=f48e91] [cursor=pointer]:
+              - checkbox "The patient or parent needs an interpreter" [ref=f48e92]
+              - generic [ref=f48e93]: The patient or parent needs an interpreter
+            - generic [ref=f48e96] [cursor=pointer]:
+              - checkbox "Request a female orthodontist We will try to match this, but it cannot always be guaranteed." [ref=f48e97]
+              - generic [ref=f48e98]:
+                - generic [ref=f48e99]: Request a female orthodontist
+                - generic [ref=f48e100]: We will try to match this, but it cannot always be guaranteed.
+            - generic [ref=f48e102] [cursor=pointer]:
+              - checkbox "This is urgent For example pain, trauma or a treatment that cannot wait." [ref=f48e103]
+              - generic [ref=f48e104]:
+                - generic [ref=f48e105]: This is urgent
+                - generic [ref=f48e106]: For example pain, trauma or a treatment that cannot wait.
+      - region "Your details" [ref=f48e107]:
+        - heading "Your details" [level=2] [ref=f48e108]:
+          - generic [aria-hidden] [ref=f48e109]: "4"
+          - text: Your details
+        - paragraph [ref=f48e110]: The referring dentist or practice. We use these to send you updates on this referral.
+        - generic [ref=f48e111]:
+          - generic [ref=f48e112]:
+            - generic [ref=f48e113]:
+              - generic [ref=f48e114]: Your first name
+              - textbox "Your first name" [ref=f48e115]
+            - generic [ref=f48e116]:
+              - generic [ref=f48e117]: Your last name
+              - textbox "Your last name" [ref=f48e118]
+          - generic [ref=f48e119]:
+            - generic [ref=f48e120]: Practice name(optional)
+            - paragraph [ref=f48e121]: For example Smith Dental.
+            - textbox "Practice name(optional)" [ref=f48e122]
+          - generic [ref=f48e123]:
+            - generic [ref=f48e124]:
+              - generic [ref=f48e125]: Practice phone
+              - textbox "Practice phone" [ref=f48e126]:
+                - /placeholder: 07 xxxx xxxx
+            - generic [ref=f48e127]:
+              - generic [ref=f48e128]: Practice email
+              - textbox "Practice email" [ref=f48e129]
+          - generic [ref=f48e130]:
+            - generic [ref=f48e131]:
+              - generic [ref=f48e132]: Practice street address
+              - textbox "Practice street address" [ref=f48e133]
+            - generic [ref=f48e134]:
+              - generic [ref=f48e135]: Practice suburb
+              - textbox "Practice suburb" [ref=f48e136]
+      - region "Files" [ref=f48e137]:
+        - heading "Files" [level=2] [ref=f48e138]:
+          - generic [aria-hidden] [ref=f48e139]: "5"
+          - text: Files
+        - generic [ref=f48e141]:
+          - generic [ref=f48e142]: Referral letter, X-rays or OPG(optional)
+          - paragraph [ref=f48e143]: PDF, JPEG or PNG. Up to 2 MB each, and up to 6 files. Attaching them saves a call back.
+          - button "Referral letter, X-rays or OPG(optional)" [ref=f48e144]
+      - region "Submit" [ref=f48e145]:
+        - heading "Submit" [level=2] [ref=f48e146]:
+          - generic [aria-hidden] [ref=f48e147]: "6"
+          - text: Submit
+        - generic [ref=f48e148]:
+          - generic [ref=f48e150] [cursor=pointer]:
+            - checkbox "The patient or their parent or guardian agrees to Ethos Orthodontics contacting them about this referral by text message and phone. We use these details only to arrange this referral, and we do not share them for marketing." [ref=f48e151]
+            - generic [ref=f48e152]:
+              - generic [ref=f48e153]: The patient or their parent or guardian agrees to Ethos Orthodontics contacting them about this referral by text message and phone.
+              - generic [ref=f48e154]: We use these details only to arrange this referral, and we do not share them for marketing.
+          - button "Submit referral" [ref=f48e155]
+      - paragraph [ref=f48e156]: We use your details only to arrange this referral. Nothing is shared for marketing.

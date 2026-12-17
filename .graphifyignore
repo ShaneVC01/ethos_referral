@@ -1,0 +1,21 @@
+# Files graphify must never read into the knowledge graph.
+# Real referral data and secrets
+seed
+seed-demo
+.env
+.env.*
+!.env.example
+.dev.vars
+.claude/settings.local.json
+# Generated or tooling output, only adds noise
+node_modules
+dist
+dist-public
+.wrangler
+.vite
+.base-ast
+.base-ast-cache
+.impeccable
+# Graph output
+graphify-out
+docs/graph

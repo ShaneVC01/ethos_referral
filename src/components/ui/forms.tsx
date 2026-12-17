@@ -72,7 +72,7 @@ export const controlClass =
   'w-full min-w-0 rounded-control border border-line bg-surface px-3 text-base text-ink ' +
   'placeholder:text-ink-subtle hover:border-line-strong ' +
   'disabled:cursor-not-allowed disabled:border-line-subtle disabled:bg-disabled-bg disabled:text-ink-disabled ' +
-  'aria-[invalid=true]:border-danger read-only:bg-canvas';
+  'aria-[invalid=true]:border-danger [&:is(input,textarea):read-only]:bg-canvas';
 
 /** Resolves id, aria-describedby, aria-invalid, required and disabled from the Field, unless set explicitly. */
 function useControlProps(props: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: AriaAttributes['aria-invalid']; required?: boolean; disabled?: boolean }) {

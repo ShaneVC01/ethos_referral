@@ -109,16 +109,34 @@ export function formatAuDate(value: string | Date | null | undefined): string {
   return isValid(d) ? format(d, 'dd/MM/yyyy') : '';
 }
 
-/** Plain-language date for due work, e.g. "Thu 4 Dec". */
-export function formatDue(value: string | Date): string {
-  const d = value instanceof Date ? value : parseISO(value);
-  return format(d, 'EEE d MMM', { locale: enAU });
+/**
+ * The one way a date is shown anywhere in the app: "15 Dec 26". The year is always there so December and January
+ * cannot be mixed up. A 'YYYY-MM-DD' value is a calendar day. Anything else is a moment and is shown as the clinic's day.
+ * Typed date boxes still take DD/MM/YYYY (formatAuDate), because that is what people type.
+ */
+export function formatDate(value: string | Date | null | undefined): string {
+  if (!value) return '';
+  const day = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : clinicDayOf(value);
+  const d = parse(day, 'yyyy-MM-dd', new Date());
+  return isValid(d) ? format(d, 'd MMM yy', { locale: enAU }) : '';
 }
 
-/** Date and time for timelines, e.g. "4 Dec 2026, 9:15am". */
+/** The clinic's calendar day ('YYYY-MM-DD') for a moment. Empty when the value is not a date. */
+function clinicDayOf(value: string | Date): string {
+  const d = value instanceof Date ? value : parseISO(value);
+  return isValid(d) ? new Intl.DateTimeFormat('en-CA', { timeZone: CLINIC_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : '';
+}
+
+/** Plain-language date for due work, e.g. "Thu 4 Dec 26". */
+export function formatDue(value: string | Date): string {
+  const d = value instanceof Date ? value : parseISO(value);
+  return format(d, 'EEE d MMM yy', { locale: enAU });
+}
+
+/** Date and time for timelines, e.g. "4 Dec 26, 9:15am". */
 export function formatDateTime(value: string | Date): string {
   const d = value instanceof Date ? value : parseISO(value);
-  return format(d, 'd MMM yyyy, h:mma', { locale: enAU }).replace('AM', 'am').replace('PM', 'pm');
+  return format(d, 'd MMM yy, h:mma', { locale: enAU }).replace('AM', 'am').replace('PM', 'pm');
 }
 
 export function isAuPostcode(raw: string | null | undefined): boolean {
@@ -128,4 +146,24 @@ export function isAuPostcode(raw: string | null | undefined): boolean {
 /** Referral reference for humans, e.g. REF-2026-000123. */
 export function formatReference(year: number, sequence: number): string {
   return `REF-${year}-${String(sequence).padStart(6, '0')}`;
+}
+
+/** First and last day of a month, 'YYYY-MM' to { from: 'YYYY-MM-01', to: 'YYYY-MM-28..31' }. Used by the received month filter. */
+export function monthRange(month: string): { from: string; to: string } {
+  const [year, mon] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate(); // day 0 of the next month is the last day of this one
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, '0')}` };
+}
+
+/** The month a from and to range covers exactly, or null for any other range. */
+export function monthOfRange(from: string | null, to: string | null): string | null {
+  if (!from || !to || !/^\d{4}-\d{2}-01$/.test(from)) return null;
+  const month = from.slice(0, 7);
+  return monthRange(month).to === to ? month : null;
+}
+
+/** "March 2026" from 'YYYY-MM'. */
+export function formatMonth(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, mon - 1, 1)).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }

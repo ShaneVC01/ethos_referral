@@ -14,7 +14,8 @@ import { useLookups, useReferrers, useReferrerTypes } from '@/data/hooks';
 import { useDebouncedValue, useServerList } from '@/data/use-server-list';
 import type { ReferrerRow, ReferrerSortField } from '@/data/repository';
 import { clinicName } from '@/features/intake/intakeModel';
-import { formatAuDate, type Referrer, type Tone } from '@/domain';
+import { formatDate, type Referrer, type Tone } from '@/domain';
+import { ReferrerFormSheet } from './ReferrerForm';
 import { formatRate, SEGMENTS } from './referrerStats';
 
 const SEGMENT_TONE: Record<string, { tone: Tone; icon: ComponentProps<typeof Badge>['icon'] }> = {
@@ -59,6 +60,7 @@ export function ReferrersPage() {
   const lookups = useLookups();
   const [search, setSearch] = useState('');
   const [segment, setSegment] = useState('');
+  const [newOpen, setNewOpen] = useState(false);
   const [professionalType, setProfessionalType] = useState('');
   const [clinicId, setClinicId] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -148,7 +150,7 @@ export function ReferrersPage() {
         size: 110,
         meta: { sortField: 'lastReferral' },
         cell: ({ row }) => (
-          <span className="tabular">{row.original.lastReferralAt ? formatAuDate(row.original.lastReferralAt) : 'None'}</span>
+          <span className="tabular">{row.original.lastReferralAt ? formatDate(row.original.lastReferralAt) : 'None'}</span>
         ),
       },
     ],
@@ -175,7 +177,7 @@ export function ReferrersPage() {
   const total = query.data?.total ?? 0;
   const types = useReferrerTypes().data ?? [];
 
-  const activeClinics = (lookups.data?.clinics ?? []).filter((c) => c.active);
+  const allClinics = lookups.data?.clinics ?? [];
   const segmentPills = (
     <div role="group" aria-label="Segment" className="flex flex-wrap gap-2">
       {['', ...SEGMENTS].map((seg) => (
@@ -196,9 +198,9 @@ export function ReferrersPage() {
   const clinicSelect = (
     <Select aria-label="Primary clinic" value={clinicId} onChange={(e) => setClinicId(e.target.value)}>
       <option value="">All clinics</option>
-      {activeClinics.map((c) => (
+      {allClinics.map((c) => (
         <option key={c.id} value={c.id}>
-          {c.name}
+          {c.active ? c.name : `${c.name} (inactive)`}
         </option>
       ))}
     </Select>
@@ -237,10 +239,16 @@ export function ReferrersPage() {
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <PageHeader
         title="Referrers"
+        actions={
+          <Button icon="plus" onClick={() => setNewOpen(true)}>
+            New referrer
+          </Button>
+        }
         description={
           query.isLoading ? 'Loading referrers' : `${total.toLocaleString('en-AU')} ${total === 1 ? 'referrer' : 'referrers'}${filtersActive ? ' match' : ''}`
         }
       />
+      <ReferrerFormSheet open={newOpen} onOpenChange={setNewOpen} onSaved={(r) => navigate(`/referrers/${r.id}`)} />
 
       {/* Desktop: inline segment pills. Phone: these live in the Filter sheet. */}
       <div role="group" aria-label="Segment" className="hidden gap-2 md:flex md:flex-wrap">
@@ -342,7 +350,7 @@ function ReferrerCard({ referrer, clinic }: { referrer: ReferrerRow; clinic: str
         </div>
         <div>
           <dt className="text-ink-muted">Last referral</dt>
-          <dd className="text-ink">{referrer.lastReferralAt ? formatAuDate(referrer.lastReferralAt) : 'None'}</dd>
+          <dd className="text-ink">{referrer.lastReferralAt ? formatDate(referrer.lastReferralAt) : 'None'}</dd>
         </div>
       </dl>
       <dl className="tabular text-sm">

@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   CLOSED_REASON_LABELS,
   DEFAULT_CADENCE,
   NOTICE_KIND_LABELS,
   OUTCOME_META,
   SOURCE_META,
-  digitsOnly,
-  formatAuDate,
-  formatAuMobile,
+  formatDate,
   formatDateTime,
   nextAction,
   type ReferralFlags,
@@ -19,36 +17,41 @@ import { Button, IconButton } from '@/components/ui/button';
 import { Checkbox, Field, Textarea } from '@/components/ui/forms';
 import { Badge, SmsStatusBadge, StatusBadge } from '@/components/ui/badges';
 import { Dialog } from '@/components/ui/overlays';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Panel, EmptyState, KeyValue, Skeleton, Kbd } from '@/components/ui/surfaces';
+import { BROWSER_TAB_PANEL, BROWSER_TAB_STRIP, BROWSER_TAB_TRIGGER, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Panel, EmptyState, Skeleton } from '@/components/ui/surfaces';
 import { Timeline, type TimelineItem } from '@/components/ui/timeline';
 import { notifyError, notifySuccess, showUndoToast } from '@/components/ui/toast';
 import { ICONS } from '@/components/ui/icons';
 import {
   useAddAttachment,
+  useAttachmentLink,
   useAttachments,
   useAudit,
   useChangeStatus,
   useContacts,
-  useDemoNow,
+  useDeleteReferral,
+  useNow,
   useReferral,
-  useReferrer,
   useReferralNotices,
   useRemoveAttachment,
   useSettings,
-  useSimulateSms,
+  useMarkSmsRead,
   useSmsMessages,
   useUpdateReferral,
 } from '@/data/hooks';
 import { useNames, useReferralDuplicates, useSessionUser, isTyping } from './queue-hooks';
-import { isOpenReferral, ageGroupLabel, sourceLabel, receivedDate, clinicDay } from './queue-model';
+import { canText, isOpenReferral, ageGroupLabel, sourceLabel, receivedDate, clinicDay } from './queue-model';
 import { LogOutcomeSheet } from './LogOutcomeSheet';
 import { ContactStepper } from './ContactStepper';
 import { SmsComposerDialog } from './SmsComposerDialog';
 import { BookedDialog, ReasonDialog, type ReasonKind } from './StatusDialogs';
 import { UrgentDialog } from './UrgentDialog';
+import { PatientDetailsPanel } from './PatientDetailsPanel';
+import { OwnerControl } from './OwnerControl';
+import { ReferrerPanel } from './ReferrerPanel';
+import { MAX_FILE_BYTES } from '../intake/intakeFiles';
 
-type DialogKind = 'log' | 'sms' | 'booked' | 'reopen' | 'urgent' | ReasonKind | null;
+type DialogKind = 'log' | 'sms' | 'booked' | 'reopen' | 'urgent' | 'delete' | ReasonKind | null;
 
 const FLAG_LABELS: Array<{ key: keyof ReferralFlags; label: string }> = [
   { key: 'urgent', label: 'Urgent' },
@@ -67,55 +70,98 @@ export interface ReferralDetailViewProps {
   focusItem?: TodayItem | null;
   /** page: header, then a two-column body at desktop widths. drawer: everything in one column. */
   variant?: 'page' | 'drawer';
+  /** Opens an inline editor on load: 'phone' from the row menu. */
+  editField?: string | null;
+  /** Called after the referral is deleted. Without it the view goes back to backTo. */
+  onDeleted?: () => void;
 }
 
 /**
  * The referral record. Used by the full page and by the drawer on the work screens.
  * Patient identity is in the header on every screen, so every action is taken against a confirmed patient.
  */
-export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null, variant = 'page' }: ReferralDetailViewProps) {
+export function ReferralDetailView({ id, backTo = '/referrals', variant = 'page', editField = null, onDeleted }: ReferralDetailViewProps) {
+  const navigate = useNavigate();
   const user = useSessionUser();
-  const now = useDemoNow();
+  const now = useNow();
   const referral = useReferral(id);
   const contacts = useContacts(id);
   const texts = useSmsMessages({ referralId: id, limit: 200 });
+  const markRead = useMarkSmsRead();
   const auditAll = useAudit();
   const attachments = useAttachments(id);
   const notices = useReferralNotices(id);
   const settings = useSettings();
   // Possible duplicates come from the server, for this patient only (not from a list of all referrals).
   const duplicates = useReferralDuplicates(id);
-  const referrer = useReferrer(referral.data?.referrerId ?? undefined);
   const names = useNames();
   const updateReferral = useUpdateReferral();
   const changeStatus = useChangeStatus();
-  const simulate = useSimulateSms();
+  const deleteReferral = useDeleteReferral();
   const addAttachment = useAddAttachment();
+  const attachmentLink = useAttachmentLink();
   const removeAttachment = useRemoveAttachment();
   const fileInput = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<DialogKind>(null);
+  const [logStep, setLogStep] = useState<number | undefined>();
+  const openSms = () => setDialog('sms');
+  const openLog = (step?: number) => {
+    setLogStep(step);
+    setDialog('log');
+  };
   const [tab, setTab] = useState<string>('overview');
   const [reopenReason, setReopenReason] = useState('');
   const [reopenError, setReopenError] = useState<string | undefined>();
+  // Counts phone edit requests. Bumping it opens the phone editor (the "e" key, or the row menu's Edit phone).
+  const [phoneSignal, setPhoneSignal] = useState(0);
 
   const r = referral.data;
   const cadence = settings.data?.cadence ?? DEFAULT_CADENCE;
   const open = r ? isOpenReferral(r) : false;
-  const canLog = !!r && open && r.currentStep >= 1 && r.currentStep <= 3;
+  const canLog = !!r && open;
   const dups = r ? (duplicates.data ?? []) : [];
+  // A booked referral is a record of a real booking, so it can never be deleted.
+  const canDelete = !!r && r.status !== 'booked' && r.closedReason !== 'booked';
+
+  // A phone edit request from the row menu (or a URL with edit=phone) opens the phone editor once per request.
+  useEffect(() => {
+    if (editField === 'phone') setPhoneSignal((n) => n + 1);
+  }, [editField]);
+
+  // "e" opens the phone editor from anywhere on the record, unless the user is typing or a dialog is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'e' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || dialog) return;
+      e.preventDefault();
+      setPhoneSignal((n) => n + 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialog]);
 
   // "l" opens the log outcome sheet from anywhere on the record, unless the user is typing or a dialog is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'l' || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || dialog) return;
-      if (canLog) {
+      // The shortcut logs the next call. When the next action is the SMS there is no call to log.
+      const na = canLog && r ? nextAction(r, cadence, new Date()) : null;
+      if (na && na.step >= 1) {
         e.preventDefault();
+        setLogStep(na.step);
         setDialog('log');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canLog, dialog]);
+  }, [canLog, dialog, r, cadence]);
+
+  // Opening the Messages tab reads this referral's replies. The first reader flags them read for everyone.
+  const unreadIds = (texts.data?.items ?? []).filter((m) => m.direction === 'inbound' && !m.readAt).map((m) => m.id);
+  const unreadKey = unreadIds.join(',');
+  const markReadMutate = markRead.mutate;
+  useEffect(() => {
+    if (tab === 'messages' && unreadKey) markReadMutate(unreadKey.split(','));
+  }, [tab, unreadKey, markReadMutate]);
 
   if (referral.isPending) {
     return (
@@ -137,15 +183,9 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
   const timeline = buildTimeline(r.id, contacts.data ?? [], texts.data?.items ?? [], auditAll.data ?? [], cadence.steps, names.staff);
   const messageItems = timeline.filter((i) => String(i.id).startsWith('sms-'));
   const clinicName = names.clinic(r.preferredClinicId);
-  const orthoName = names.ortho(r.preferredOrthodontistId);
-  const referrerName = referrer.data ? `${referrer.data.title ?? ''} ${referrer.data.firstName} ${referrer.data.lastName}`.trim() : (r.referrerText?.name ?? '');
-  const lastContact = (contacts.data ?? [])[0];
-  const ownerId = r.assignedTo ?? lastContact?.staffId ?? null;
   const closeEntry = (auditAll.data ?? []).find((a) => a.entityId === r.id && a.entityType === 'referral' && a.action === 'status_change');
   const closedBy = closeEntry?.actorName ?? '';
-  const phoneDigits = digitsOnly(r.phone);
-  const tel = phoneDigits ? `tel:+61${phoneDigits.slice(1)}` : null;
-  const dob = r.dob ? formatAuDate(r.dob) : 'Not set';
+  const dob = r.dob ? formatDate(r.dob) : 'Not set';
 
   const toCallUs = async () => {
     if (!user) return;
@@ -175,6 +215,19 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
     }
   };
 
+  const remove = async () => {
+    if (!user) return;
+    try {
+      await deleteReferral.mutateAsync({ id: r.id, actorId: user.id });
+      notifySuccess(`Referral ${r.referenceNumber} deleted`);
+      setDialog(null);
+      if (onDeleted) onDeleted();
+      else navigate(backTo || '/referrals');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'The referral could not be deleted.');
+    }
+  };
+
   const toggleFlag = (key: keyof ReferralFlags, value: boolean) => {
     if (!user) return;
     // The urgent flag always needs a reason, so it opens a dialog instead of toggling here.
@@ -182,105 +235,88 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
     updateReferral.mutate({ id: r.id, patch: { flags: { ...r.flags, [key]: value } }, actorId: user.id });
   };
 
-  const sendDemoReply = (body: string) => {
-    if (!user) return;
-    simulate.mutate(
-      { input: { kind: 'inbound_reply', referralId: r.id, fromPhone: r.phone ?? '', body }, actorId: user.id },
-      { onSuccess: () => notifySuccess('Reply received in the timeline'), onError: (e) => notifyError(e.message) },
-    );
-  };
-
-  const failLastText = () => {
-    if (!user) return;
-    const last = (texts.data?.items ?? []).find((m) => m.direction === 'outbound' && (m.status === 'sent' || m.status === 'delivered' || m.status === 'queued'));
-    if (!last) {
-      notifyError('There is no text to fail yet. Send one first.');
-      return;
-    }
-    simulate.mutate(
-      { input: { kind: 'delivery_failed', messageId: last.id, error: 'Number not reachable' }, actorId: user.id },
-      { onSuccess: () => notifySuccess('Text failed. It is in Inbox.'), onError: (e) => notifyError(e.message) },
-    );
-  };
-
   const onPickFile = (file: File | undefined) => {
     if (!file || !user) return;
-    if (file.size > 2 * 1024 * 1024) {
-      notifyError('This file is over 2 MB. Choose a smaller file.');
+    if (file.size > MAX_FILE_BYTES) {
+      notifyError('This file is over 50 MB. Choose a smaller file.');
       return;
     }
     addAttachment.mutate(
-      { referralId: r.id, file: { fileName: file.name, sizeBytes: file.size, mimeType: file.type || 'application/octet-stream', storagePath: `attachments/${r.id}/${file.name}` }, actorId: user.id },
+      { referralId: r.id, file: { fileName: file.name, sizeBytes: file.size, mimeType: file.type || 'application/octet-stream', storagePath: `attachments/${r.id}/${file.name}`, file }, actorId: user.id },
       { onSuccess: () => notifySuccess('Attachment added'), onError: (e) => notifyError(e.message) },
     );
   };
 
   const isPage = variant === 'page';
-  const primaryAction = canLog ? (
-    <Button variant="primary" icon="phone" onClick={() => setDialog('log')}>
-      Log contact
-      <Kbd>L</Kbd>
-    </Button>
-  ) : open && r.currentStep === 0 ? (
-    <Button variant="primary" icon="send" disabled={!r.phone} onClick={() => setDialog('sms')}>
-      Send Coax #1
-    </Button>
-  ) : null;
+  const flagsContent = (
+    <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
+      {FLAG_LABELS.map((flag) => (
+        <div key={flag.key} className="flex flex-col gap-1">
+          <Checkbox id={`flag-${flag.key}`} checked={r.flags[flag.key]} onCheckedChange={(v) => toggleFlag(flag.key, v)} label={flag.label} disabled={updateReferral.isPending} />
+          {flag.key === 'urgent' && r.flags.urgent && r.urgentReason ? <p className="pl-7 text-sm text-ink-muted">Reason: {r.urgentReason}</p> : null}
+        </div>
+      ))}
+    </div>
+  );
 
   const detailsCard = (
-    <Panel title="Details">
-      <KeyValue
-        items={[
-          { label: 'Phone', value: <span className="tabular">{r.phone ? formatAuMobile(r.phone) : 'Not set'}</span> },
-          { label: 'Patient type', value: r.ageGroup ? ageGroupLabel(r.ageGroup) : 'Not set' },
-          { label: 'Location', value: clinicName ? (r.preferredClinicIsNearest ? `${clinicName} (nearest)` : clinicName) : 'Not set' },
-          { label: 'Orthodontist', value: orthoName ? (r.preferredOrthodontistIsNextAvailable ? `${orthoName} (next available)` : orthoName) : 'Next available' },
-          { label: 'Referrer', value: referrerName || 'Not recorded' },
-          { label: 'Received', value: receivedDate(r) },
-          { label: 'Owner', value: names.staff(ownerId) || 'Not assigned' },
-          { label: 'Referral returned', value: r.refReturnedAt ? 'Yes' : 'No' },
-          { label: 'Edge patient ID', value: r.edgePatientId ? <span className="tabular">{r.edgePatientId}</span> : 'Not booked yet' },
-        ]}
-      />
-      {r.comments ? <p className="mt-3 whitespace-pre-line text-base text-ink-muted">{r.comments}</p> : null}
-    </Panel>
+    <PatientDetailsPanel referral={r} flagsSlot={flagsContent} phoneSignal={phoneSignal} />
   );
 
-  const bookingPanel = (
-    <Panel title="Booking" description="Book in Edge first, then record it here.">
-      {r.edgePatientId ? (
-        <KeyValue items={[{ label: 'Edge patient ID', value: <span className="tabular">{r.edgePatientId}</span> }, { label: 'Booked on', value: r.bookedAt ? formatAuDate(clinicDay(r.bookedAt)) : 'Not recorded' }]} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          <p className="text-base text-ink-muted">{r.closedReason === 'booked' ? 'Closed as booked, but no Edge patient ID is recorded on this referral.' : 'Not booked in Edge yet. Record the Edge patient ID and booking date when it is booked.'}</p>
-          {open ? (
-            <Button variant="secondary" icon="check" className="w-fit" onClick={() => setDialog('booked')}>
-              Mark booked
-            </Button>
-          ) : null}
-        </div>
-      )}
-    </Panel>
-  );
-
-  const flagsPanel = (
-    <Panel title="Flags">
-      <div className="flex flex-col gap-3">
-        {FLAG_LABELS.map((flag) => (
-          <div key={flag.key} className="flex flex-col gap-1">
-            <Checkbox id={`flag-${flag.key}`} checked={r.flags[flag.key]} onCheckedChange={(v) => toggleFlag(flag.key, v)} label={flag.label} disabled={updateReferral.isPending} />
-            {flag.key === 'urgent' && r.flags.urgent && r.urgentReason ? <p className="pl-7 text-sm text-ink-muted">Reason: {r.urgentReason}</p> : null}
-          </div>
-        ))}
-      </div>
-    </Panel>
-  );
-
-  const dncButton = open ? (
-    <Button variant="secondary" icon="ban" className="w-full justify-center border-danger text-danger hover:bg-danger-bg" onClick={() => setDialog('do_not_contact')}>
-      Mark as do not contact
+  const deleteButton = canDelete ? (
+    <Button size="sm" variant="danger" icon="trash" onClick={() => setDialog('delete')}>
+      Delete referral
     </Button>
   ) : null;
+
+  // The outcome buttons. The drawer and the other tabs pin them to the bottom. The full page Overview tab shows them
+  // in the right column above the referrer, where they stay in reach.
+  const outcomeButtons = (stacked: boolean) => {
+    const btn = stacked ? 'w-full justify-start' : undefined;
+    return (
+      <div className={cn(stacked ? 'flex flex-col gap-2' : 'flex flex-wrap items-center gap-2')}>
+        {stacked ? null : <span className="text-sm text-ink-muted">Outcome:</span>}
+        <Button size="sm" variant="secondary" icon="check" className={btn} onClick={() => setDialog('booked')}>
+          Appointment booked
+        </Button>
+        <Button size="sm" variant="secondary" icon="phone" className={btn} loading={changeStatus.isPending} onClick={() => void toCallUs()}>
+          To call us
+        </Button>
+        <Button size="sm" variant="secondary" icon="x" className={btn} onClick={() => setDialog('declined')}>
+          Declined
+        </Button>
+        <Button size="sm" variant="secondary" icon="reply" className={btn} onClick={() => setDialog('return')}>
+          Return to referrer
+        </Button>
+        <Button size="sm" variant="secondary" icon="ban" className={cn('border-danger text-danger hover:bg-danger-bg', btn)} onClick={() => setDialog('do_not_contact')}>
+          Do not contact
+        </Button>
+        {deleteButton ? <div className={stacked ? 'mt-1 border-t border-line-subtle pt-3' : undefined}>{deleteButton}</div> : null}
+      </div>
+    );
+  };
+
+  const outcomePanel = open ? (
+    <Panel title="Referral outcome" description="Close this referral or hand the patient back.">
+      <div role="group" aria-label="Referral outcomes">
+        {outcomeButtons(true)}
+      </div>
+    </Panel>
+  ) : null;
+
+  const actionBar =
+    open && !(isPage && tab === 'overview') ? (
+      <div
+        role="group"
+        aria-label="Referral outcomes"
+        className={cn(
+          'sticky bottom-0 z-10 flex flex-col gap-2 border-line bg-surface py-3',
+          isPage ? 'rounded-panel border px-4 shadow-card' : '-mx-5 -mb-4 border-t px-5',
+        )}
+      >
+        {outcomeButtons(false)}
+      </div>
+    ) : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-5 pb-4">
@@ -294,11 +330,18 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
       {/* Header: name as the title, sub-line, status pills, and the actions on the right. */}
       <header className={cn('flex min-w-0 flex-col gap-3', isPage && 'lg:flex-row lg:items-start lg:justify-between')}>
         <div className="flex min-w-0 flex-col gap-2">
-          <h1 className={cn('font-semibold text-ink', isPage ? 'text-xl' : 'text-lg')}>
-            {r.patientFirstName} {r.patientLastName}
-          </h1>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className={cn('font-semibold text-ink', isPage ? 'text-xl' : 'text-lg')}>
+              {r.patientFirstName} {r.patientLastName}
+            </h1>
+            {open && !canText(r) ? (
+              <Badge tone="danger" icon="alert">
+                No phone number to receive SMS specified
+              </Badge>
+            ) : null}
+          </div>
           <p className="text-base text-ink-muted">
-            <span className="tabular">{r.referenceNumber}</span> · {r.ageGroup ? ageGroupLabel(r.ageGroup) : 'Age group not set'} · {clinicName || 'Clinic not set'} · DOB <span className="tabular">{dob}</span>
+            <span className="tabular">{r.referenceNumber}</span> · {r.ageGroup ? ageGroupLabel(r.ageGroup) : 'Age not set'} · {clinicName || 'Clinic not set'} · DOB <span className="tabular">{dob}</span>
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={r.status} />
@@ -317,23 +360,9 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
             ) : null}
             <span className="text-sm text-ink-muted">Received {receivedDate(r)}</span>
           </div>
-          {focusItem ? <p className="text-base text-ink-muted">Listed today: {focusItem.reason}</p> : null}
+          {isPage ? null : <OwnerControl referralId={r.id} ownerId={r.ownerId} editable={open} variant="inline" />}
         </div>
 
-        {open ? (
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Contact actions">
-            {tel ? (
-              <a href={tel} className="inline-flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 text-base text-ink hover:border-line-strong">
-                <ICONS.phoneCall size={16} strokeWidth={1.5} aria-hidden="true" />
-                Call
-              </a>
-            ) : null}
-            <Button variant="secondary" icon="message" disabled={!r.phone} onClick={() => setDialog('sms')}>
-              SMS
-            </Button>
-            {primaryAction}
-          </div>
-        ) : null}
       </header>
 
       {/* Closed banner: says what happened, by whom, and offers one action. Action buttons that no longer apply are not shown. */}
@@ -343,28 +372,31 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
             <ICONS.info size={20} strokeWidth={1.5} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-muted" />
             <p className="text-base text-ink">
               <span className="font-semibold">Closed: {CLOSED_REASON_LABELS[r.closedReason]}</span>
-              {r.closedAt ? ` on ${formatAuDate(clinicDay(r.closedAt))}` : ''}
+              {r.closedAt ? ` on ${formatDate(clinicDay(r.closedAt))}` : ''}
               {closedBy ? ` by ${closedBy}` : ''}
               {r.closedReason === 'booked' && r.edgePatientId ? `, Edge ID ${r.edgePatientId}` : ''}
             </p>
           </div>
-          <Button variant="secondary" icon="reply" onClick={() => setDialog('reopen')}>
-            Reopen
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" icon="reply" onClick={() => setDialog('reopen')}>
+              Reopen
+            </Button>
+            {deleteButton}
+          </div>
         </div>
       ) : null}
 
 
       <Tabs value={tab} onValueChange={setTab} className="flex min-w-0 flex-col">
-        <TabsList aria-label="Referral sections">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="timeline">Audit</TabsTrigger>
-          <TabsTrigger value="messages">Messages</TabsTrigger>
-          <TabsTrigger value="referrer">Referrer</TabsTrigger>
-          <TabsTrigger value="attachments">Attachments</TabsTrigger>
+        <TabsList aria-label="Referral sections" className={BROWSER_TAB_STRIP}>
+          <TabsTrigger value="overview" className={BROWSER_TAB_TRIGGER}>Overview</TabsTrigger>
+          <TabsTrigger value="messages" className={BROWSER_TAB_TRIGGER}>Messages</TabsTrigger>
+          <TabsTrigger value="referrer" className={BROWSER_TAB_TRIGGER}>Referrer notices</TabsTrigger>
+          <TabsTrigger value="attachments" className={BROWSER_TAB_TRIGGER}>Attachments</TabsTrigger>
+          <TabsTrigger value="timeline" className={BROWSER_TAB_TRIGGER}>Audit</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="mt-5">
+        <TabsContent value="overview" className={BROWSER_TAB_PANEL}>
           <div className={cn('grid min-w-0 gap-5', isPage && 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]')}>
             <div className="flex min-w-0 flex-col gap-5">
               <ContactStepper
@@ -374,47 +406,34 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
                 texts={texts.data?.items ?? []}
                 staffName={names.staff}
                 canLog={canLog}
+                next={next}
                 now={now}
-                onLog={(step) => setDialog(step === 0 ? 'sms' : 'log')}
+                onLog={openLog}
+                onSend={openSms}
               />
-              {bookingPanel}
-              {open ? (
-                <Panel title="Other outcomes" description="Only when the patient or dentist asks for something else.">
-                  <div className="flex flex-wrap gap-2">
-                    <Button variant="secondary" icon="phone" loading={changeStatus.isPending} onClick={() => void toCallUs()}>
-                      To call us
-                    </Button>
-                    <Button variant="secondary" icon="x" onClick={() => setDialog('declined')}>
-                      Declined
-                    </Button>
-                    <Button variant="secondary" icon="reply" onClick={() => setDialog('return')}>
-                      Return to referrer
-                    </Button>
-                  </div>
-                </Panel>
-              ) : null}
+              {detailsCard}
             </div>
             <div className="flex min-w-0 flex-col gap-5">
-              {detailsCard}
-              {dncButton}
-              {flagsPanel}
+              {isPage ? outcomePanel : null}
+              <ReferrerPanel referral={r} />
+              {isPage ? <OwnerControl referralId={r.id} ownerId={r.ownerId} editable={open} variant="panel" /> : null}
             </div>
           </div>
         </TabsContent>
 
-        <TabsContent value="timeline" className="mt-5">
+        <TabsContent value="timeline" className={BROWSER_TAB_PANEL}>
           <Panel title="Audit trail" description="Newest first. Every entry shows who and when.">
             <Timeline items={timeline} emptyText="Nothing logged yet. Texts and calls appear here as they happen." />
           </Panel>
         </TabsContent>
 
-        <TabsContent value="messages" className="mt-5">
+        <TabsContent value="messages" className={BROWSER_TAB_PANEL}>
           <Panel title="Texts" description="Texts out and replies in, newest first.">
             <Timeline items={messageItems} emptyText="No texts yet. Send a Coax text to start the conversation." />
           </Panel>
         </TabsContent>
 
-        <TabsContent value="referrer" className="mt-5 flex flex-col gap-5">
+        <TabsContent value="referrer" className={cn(BROWSER_TAB_PANEL, 'flex flex-col gap-5')}>
           <Panel title="Referrer notices" description="Letters and emails to the referrer for this referral. Send them from Referrer notices.">
             {notices.isPending ? (
               <Skeleton className="h-10 w-full" />
@@ -436,18 +455,6 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
               </ul>
             )}
           </Panel>
-          <Panel title="Referrer">
-            {r.referrerId ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-base text-ink">{referrerName || 'Referrer not loaded'}</p>
-                <Link to={`/referrers/${r.referrerId}`} className="inline-flex w-fit items-center gap-1 text-base text-accent underline underline-offset-4">
-                  Open referrer profile
-                </Link>
-              </div>
-            ) : (
-              <p className="text-base text-ink-muted">{referrerName ? `${referrerName}, not in the referrer master.` : 'No referrer recorded.'}</p>
-            )}
-          </Panel>
           {dups.length > 0 ? (
             <Panel title="Possible duplicate or sibling" description="Shares a phone number, or a surname and address, with another referral. Check before acting.">
               <ul className="flex flex-col gap-2">
@@ -464,7 +471,7 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
           ) : null}
         </TabsContent>
 
-        <TabsContent value="attachments" className="mt-5 flex flex-col gap-5">
+        <TabsContent value="attachments" className={cn(BROWSER_TAB_PANEL, 'flex flex-col gap-5')}>
           <Panel
             title="Attachments"
             actions={
@@ -489,53 +496,67 @@ export function ReferralDetailView({ id, backTo = '/referrals', focusItem = null
             {attachments.isPending ? (
               <Skeleton className="h-10 w-full" />
             ) : (attachments.data ?? []).length === 0 ? (
-              <p className="text-base text-ink-muted">No files yet. Files up to 2 MB can be added.</p>
+              <p className="text-base text-ink-muted">No files yet. Files up to 50 MB can be added.</p>
             ) : (
               <ul className="flex flex-col gap-2">
                 {(attachments.data ?? []).map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-2 text-base">
-                    <span className="min-w-0 truncate text-ink">{a.fileName}</span>
+                    <button
+                      type="button"
+                      className="min-w-0 truncate text-left text-ink underline-offset-2 hover:underline focus-visible:underline"
+                      onClick={() =>
+                        attachmentLink.mutate(a, {
+                          onSuccess: (url) => (url ? window.open(url, '_blank', 'noopener,noreferrer') : notifyError('There is no file to open.')),
+                          onError: (e) => notifyError(e.message),
+                        })
+                      }
+                    >
+                      {a.fileName}
+                    </button>
                     <IconButton icon="trash" aria-label={`Remove ${a.fileName}`} size="sm" onClick={() => removeAttachment.mutate({ attachmentId: a.id, referralId: r.id, actorId: user?.id ?? '' })} />
                   </li>
                 ))}
               </ul>
             )}
           </Panel>
-
-          {settings.data?.demoClockEnabled ? (
-            <Panel title="Demo tools" description="Simulates what the Coax integration would send back. Demo only.">
-              <div className="flex flex-col gap-2">
-                <Button variant="secondary" size="sm" icon="reply" onClick={() => sendDemoReply('Yes please book')}>
-                  Reply: Yes please book
-                </Button>
-                <Button variant="secondary" size="sm" icon="reply" onClick={() => sendDemoReply('Not interested, thanks')}>
-                  Reply: Not interested
-                </Button>
-                <Button variant="secondary" size="sm" icon="reply" onClick={() => sendDemoReply('Wrong number')}>
-                  Reply: Wrong number
-                </Button>
-                <Button variant="secondary" size="sm" icon="alert" onClick={failLastText}>
-                  Fail the last text
-                </Button>
-              </div>
-            </Panel>
-          ) : null}
         </TabsContent>
       </Tabs>
 
-      {dialog === 'log' && canLog ? <LogOutcomeSheet referral={r} cadence={cadence} open onOpenChange={(o) => setDialog(o ? 'log' : null)} /> : null}
+      {actionBar}
+
+      {dialog === 'log' && canLog ? <LogOutcomeSheet referral={r} step={logStep} cadence={cadence} open onOpenChange={(o) => setDialog(o ? 'log' : null)} /> : null}
       {dialog === 'sms' ? <SmsComposerDialog referral={r} open onOpenChange={(o) => setDialog(o ? 'sms' : null)} /> : null}
       {dialog === 'booked' ? <BookedDialog referral={r} open onOpenChange={(o) => setDialog(o ? 'booked' : null)} /> : null}
       {dialog === 'do_not_contact' || dialog === 'declined' || dialog === 'return' || dialog === 'unsuccessful' ? (
         <ReasonDialog referral={r} kind={dialog} open onOpenChange={(o) => setDialog(o ? dialog : null)} />
       ) : null}
       {dialog === 'urgent' ? <UrgentDialog referral={r} open onOpenChange={(o) => setDialog(o ? 'urgent' : null)} /> : null}
+      {dialog === 'delete' ? (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setDialog(null)}
+          title="Delete referral?"
+          description={`This permanently deletes ${r.referenceNumber} for ${r.patientFirstName} ${r.patientLastName}, with its contacts, texts, attachments and notices. It cannot be undone.`}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setDialog(null)}>
+                Cancel
+              </Button>
+              <Button variant="danger" icon="trash" loading={deleteReferral.isPending} onClick={() => void remove()}>
+                Delete referral
+              </Button>
+            </>
+          }
+        >
+          <p className="text-base text-ink-muted">Deleting is only possible while the referral is not booked.</p>
+        </Dialog>
+      ) : null}
       {dialog === 'reopen' ? (
         <Dialog
           open
           onOpenChange={(o) => !o && setDialog(null)}
           title="Reopen referral?"
-          description="The referral goes back to contacting, and the cadence resumes from its current step. Record why."
+          description="The referral goes back to contacting, and the cadence resumes from its current action. Record why."
           footer={
             <>
               <Button variant="secondary" onClick={() => setDialog(null)}>
@@ -571,7 +592,7 @@ function buildTimeline(
   }
   const items: TimelineItem[] = [];
   for (const c of contacts) {
-    const stepName = steps[c.step]?.label ?? `step ${c.step}`;
+    const stepName = steps[c.step]?.label ?? `action ${c.step}`;
     items.push({
       id: `contact-${c.id}`,
       at: c.at,
@@ -610,7 +631,7 @@ function buildTimeline(
         title: (
           <span className="flex flex-wrap items-center gap-2">
             Text {m.templateKey ? `(${m.templateKey.replace(/_/g, ' ')})` : ''}
-            <SmsStatusBadge status={m.status as 'queued' | 'sent' | 'delivered' | 'failed' | 'received'} />
+            <SmsStatusBadge status={m.status as 'queued' | 'sending' | 'sent' | 'delivered' | 'failed' | 'unknown' | 'received'} />
           </span>
         ),
         body: m.body,

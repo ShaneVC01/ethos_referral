@@ -36,6 +36,11 @@ export function notifyError(message: ReactNode) {
   return toast.error(message, { icon: <ICONS.alert size={16} strokeWidth={1.5} aria-hidden="true" />, duration: 8000 });
 }
 
+/** A short result with one follow-up action, for example "18 texts sent, 2 skipped" with "View skipped". */
+export function notifyWithAction(message: ReactNode, label: string, onClick: () => void) {
+  return toast.success(message, { icon: <ICONS.check size={16} strokeWidth={1.5} aria-hidden="true" />, duration: 10000, action: { label, onClick } });
+}
+
 /** Reversible action with a 5 second Undo, as specified for status changes. */
 export function showUndoToast(message: string, onUndo: () => void | Promise<void>) {
   return toast(message, {

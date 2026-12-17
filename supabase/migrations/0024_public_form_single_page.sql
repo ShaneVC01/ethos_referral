@@ -1,0 +1,103 @@
+-- 0024_public_form_single_page.sql
+-- The public form is one page now and follows the website form: the referrer is a person (first and last name) at a
+-- practice with a street and suburb, and the patient postcode is optional. Behavioural change to one function, no schema change.
+-- Payloads in the old shape (practiceName and address) are still accepted.
+
+create or replace function internal.public_referral_create(p jsonb)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+declare
+  v_pat jsonb := p -> 'patient';
+  v_pref jsonb := p -> 'preferences';
+  v_ref jsonb := p -> 'referrer';
+  v_clinic text := nullif(v_pref ->> 'clinicId', '');
+  v_ortho text := nullif(v_pref ->> 'orthodontistId', '');
+  v_nearest boolean := coalesce(v_clinic = 'nearest', false);
+  v_next boolean := coalesce(v_ortho = 'next_available', false);
+  v_urgent text := nullif(btrim(v_pref ->> 'urgentReason'), '');
+  v_language text := nullif(btrim(v_pref ->> 'interpreterLanguage'), '');
+  v_guardian text := nullif(btrim(v_pat ->> 'guardianName'), '');
+  -- The referrer is a person (first and last name, as on the website form) at a practice. The name is what the staff screens
+  -- show and what links to the Referrer Master. The practice name leads the address line. Older payloads (practiceName and
+  -- address only) still work.
+  v_ref_name text := coalesce(nullif(btrim(concat_ws(' ', v_ref ->> 'firstName', v_ref ->> 'lastName')), ''), nullif(btrim(v_ref ->> 'practiceName'), ''));
+  v_ref_address text := coalesce(nullif(concat_ws(', ', case when nullif(btrim(concat_ws(' ', v_ref ->> 'firstName', v_ref ->> 'lastName')), '') is not null then nullif(btrim(v_ref ->> 'practiceName'), '') end, nullif(btrim(v_ref ->> 'street'), ''), nullif(btrim(v_ref ->> 'suburb'), '')), ''), v_ref ->> 'address');
+  v_key text;
+  v_dupe boolean;
+  v_comments text;
+  v_clean jsonb;
+  v_row public.referrals;
+  v_message uuid;
+begin
+  if jsonb_typeof(p) <> 'object' or jsonb_typeof(v_pat) <> 'object' or jsonb_typeof(v_pref) <> 'object' then
+    raise exception 'The form details are missing.' using errcode = '22023';
+  end if;
+  if (p ->> 'consent') is distinct from 'true' then
+    raise exception 'Consent is required.' using errcode = '22023';
+  end if;
+  if (p ->> 'submitter') <> all (array['practice', 'patient']) then
+    raise exception 'Choose who is sending the referral.' using errcode = '22023';
+  end if;
+  if coalesce(v_pat ->> 'mobile', '') !~ '^04\d{8}$' then
+    raise exception 'Enter an Australian mobile number.' using errcode = '22023';
+  end if;
+  -- A choice that is not a real, active clinic or orthodontist is refused rather than quietly dropped.
+  if not v_nearest and not exists (select 1 from public.clinics c where c.id = public.try_uuid(v_clinic) and c.active) then
+    raise exception 'Choose a clinic from the list.' using errcode = '22023';
+  end if;
+  if not v_next and not exists (select 1 from public.orthodontists o where o.id = public.try_uuid(v_ortho) and o.active) then
+    raise exception 'Choose an orthodontist from the list.' using errcode = '22023';
+  end if;
+  -- A flood guard behind Turnstile: far more public referrals than the clinics ever get in ten minutes.
+  if (select count(*) from public.referrals r where r.source = 'ethos_online' and r.created_at > now() - interval '10 minutes') >= 100 then
+    raise exception 'The form is busy. Try again in a few minutes.' using errcode = '53300';
+  end if;
+
+  v_key := public.dedupe_key(v_pat ->> 'firstName', v_pat ->> 'lastName', v_pat ->> 'mobile', public.try_date(v_pat ->> 'dob'));
+  v_dupe := exists (select 1 from public.referrals r where r.dedupe_key = v_key and r.received_at > now() - interval '90 days');
+
+  v_comments := nullif(concat_ws(E'\n',
+    nullif(btrim(v_pref ->> 'comments'), ''),
+    case when v_urgent is not null then 'Urgent: ' || v_urgent end,
+    case when v_guardian is not null then 'Guardian: ' || v_guardian end,
+    case when v_dupe then 'Possible duplicate of an existing referral. Check before contacting.' end), '');
+
+  v_clean := public.referral_clean_input(jsonb_build_object(
+    'source', 'ethos_online',
+    'submissionType', case when p ->> 'submitter' = 'practice' then 'referring_patient' else 'new_appointment' end,
+    'patientFirstName', v_pat ->> 'firstName',
+    'patientLastName', v_pat ->> 'lastName',
+    'dob', v_pat ->> 'dob',
+    'phone', v_pat ->> 'mobile',
+    'contactPerson', v_guardian,
+    'email', v_pat ->> 'email',
+    'address', concat(v_pat ->> 'street', ', ', v_pat ->> 'suburb', case when coalesce(v_pat ->> 'postcode', '') <> '' then ' ' || (v_pat ->> 'postcode') else '' end),
+    'preferredClinicId', case when v_nearest then null else v_clinic end,
+    'preferredClinicIsNearest', v_nearest,
+    'preferredOrthodontistId', case when v_next then null else v_ortho end,
+    'preferredOrthodontistIsNextAvailable', v_next,
+    'referrerText', case when jsonb_typeof(v_ref) = 'object'
+                         then jsonb_build_object('name', v_ref_name, 'address', v_ref_address, 'phone', v_ref ->> 'phone', 'email', v_ref ->> 'email') end,
+    'comments', v_comments,
+    'flags', jsonb_build_object('urgent', v_urgent is not null, 'languageSupport', v_language is not null,
+                                'femaleOrthoRequested', coalesce((v_pref ->> 'femaleOrthodontist')::boolean, false))) ||
+    jsonb_build_object('urgentReason', v_urgent));
+
+  v_row := public.insert_referral(v_clean, 'new', 0, null, null, null, v_comments);
+  -- Coax #1 goes out at receipt when texting is on. With texting off this returns null and nothing is queued.
+  v_message := public.queue_cadence_sms(v_row.id, 0);
+
+  insert into public.audit_log (actor_id, actor_name, action, entity_type, entity_id, summary)
+  values (null, 'Public form', 'create', 'referral', v_row.id::text,
+          'Referral ' || v_row.reference_number || ' received from the public form' || case when v_dupe then ', flagged as a possible duplicate' else '' end);
+
+  return jsonb_build_object('id', v_row.id, 'reference', v_row.reference_number, 'messageId', v_message);
+end;
+$$;
+
+revoke all on function internal.public_referral_create(jsonb) from public, anon, authenticated;
+grant execute on function internal.public_referral_create(jsonb) to service_role;

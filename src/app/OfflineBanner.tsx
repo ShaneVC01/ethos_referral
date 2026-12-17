@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ICONS } from '@/components/ui/icons';
 
-/** Shown when the browser loses its connection. Writes are not queued offline in this prototype. */
+/** Shown when the browser loses its connection. Writes are not queued offline. */
 export function OfflineBanner() {
   const [online, setOnline] = useState(() => navigator.onLine);
 

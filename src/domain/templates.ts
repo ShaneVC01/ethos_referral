@@ -1,4 +1,5 @@
 import type { Referral, SmsTemplate } from './entities';
+import { CLINIC_TZ } from './helpers';
 
 /**
  * Default Coax SMS templates (plain text, Australian English, no emoji). These are the seed for the template store.
@@ -11,42 +12,42 @@ import type { Referral, SmsTemplate } from './entities';
 export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
   {
     key: 'coax_1_standard',
-    name: 'Coax #1, standard',
+    name: 'SMS standard',
     step: 0,
     body: 'Hi {patientFirstName}, Ethos Orthodontics {clinicName} has received your referral. Reply to this text or call the clinic to book your appointment. Reference {reference}.',
     description: 'Sent on Day 0 to the patient or parent for a standard referral.',
   },
   {
     key: 'coax_1_existing_family',
-    name: 'Coax #1, existing family',
+    name: 'SMS existing family',
     step: 0,
     body: 'Hi {patientFirstName}, Ethos Orthodontics {clinicName} has received a referral for a family member. Reply to this text or call the clinic to book. Reference {reference}.',
     description: 'For patients already in a family that attends Ethos.',
   },
   {
     key: 'coax_1_transfer',
-    name: 'Coax #1, transfer',
+    name: 'SMS transfer',
     step: 0,
     body: 'Hi {patientFirstName}, Ethos Orthodontics {clinicName} has received your referral from your dentist. Reply to this text or call us to book. Reference {reference}.',
     description: 'For referrals transferred from another orthodontic practice.',
   },
   {
     key: 'coax_2',
-    name: 'Coax #2',
+    name: 'SMS Day 1',
     step: 1,
     body: 'Hi {patientFirstName}, we tried to reach you about your orthodontic referral to Ethos Orthodontics {clinicName}. Reply to this text or call us to book. Reference {reference}.',
     description: 'Sent after the Day 1 call.',
   },
   {
     key: 'coax_3',
-    name: 'Coax #3',
+    name: 'SMS Day 14',
     step: 2,
     body: 'Hi {patientFirstName}, we are following up on your orthodontic referral to Ethos Orthodontics {clinicName}. We would still like to help. Reply to this text or call us to book. Reference {reference}.',
     description: 'Sent after the Day 14 call.',
   },
   {
     key: 'coax_4_final',
-    name: 'Coax #4, final',
+    name: 'SMS 3 month final',
     step: 3,
     body: 'Hi {patientFirstName}, this is our final message about your orthodontic referral to Ethos Orthodontics {clinicName}. If you still want an appointment, reply to this text or call us. Reference {reference}.',
     description: 'Sent after the 3 month final call. The referral closes after this.',
@@ -54,7 +55,21 @@ export const DEFAULT_SMS_TEMPLATES: SmsTemplate[] = [
 ];
 
 /** Merge fields the Settings editor and the send preview understand. */
-export const TEMPLATE_TOKENS = ['patientFirstName', 'clinicName', 'clinicPhone', 'orthoName', 'referrerName', 'reference'] as const;
+export const TEMPLATE_TOKENS = [
+  'patientFirstName',
+  'patientLastName',
+  'clinicName',
+  'clinicPhone',
+  'orthoTitle',
+  'orthoName',
+  'orthoLastName',
+  'referrerTitle',
+  'referrerName',
+  'referrerLastName',
+  'userFirstName',
+  'reference',
+  'referralMonth',
+] as const;
 export type TemplateToken = (typeof TEMPLATE_TOKENS)[number];
 
 export type MergeValues = Partial<Record<TemplateToken, string>>;
@@ -107,17 +122,36 @@ export function unresolvedFields(rendered: string): string[] {
  * Shared by the cadence engine, the log sheet and the send preview, so the preview always matches what is sent.
  */
 export function cadenceMergeValues(
-  referral: Pick<Referral, 'patientFirstName' | 'referenceNumber'>,
+  referral: Pick<Referral, 'patientFirstName' | 'patientLastName' | 'referenceNumber' | 'receivedAt'>,
   clinicName: string | null,
-  extra: { clinicPhone?: string | null; orthoName?: string | null; referrerName?: string | null } = {},
+  extra: {
+    clinicPhone?: string | null;
+    orthoTitle?: string | null;
+    /** Full name, without the title. */
+    orthoName?: string | null;
+    orthoLastName?: string | null;
+    referrerName?: string | null;
+    referrerTitle?: string | null;
+    referrerLastName?: string | null;
+    /** First name of the person sending. */
+    userFirstName?: string | null;
+  } = {},
 ): MergeValues {
   return {
     patientFirstName: referral.patientFirstName.trim() || 'there',
+    patientLastName: referral.patientLastName.trim(),
     clinicName: clinicName?.trim() ?? '',
     clinicPhone: extra.clinicPhone?.trim() ?? '',
+    orthoTitle: extra.orthoTitle?.trim() ?? '',
     orthoName: extra.orthoName?.trim() ?? '',
+    orthoLastName: extra.orthoLastName?.trim() ?? '',
     referrerName: extra.referrerName?.trim() ?? '',
+    referrerTitle: extra.referrerTitle?.trim() ?? '',
+    referrerLastName: extra.referrerLastName?.trim() ?? '',
+    userFirstName: extra.userFirstName?.trim() ?? '',
     reference: referral.referenceNumber,
+    // Month name of the day received, in clinic time, matching sms_merge_values on the server.
+    referralMonth: new Intl.DateTimeFormat('en-AU', { month: 'long', timeZone: CLINIC_TZ }).format(new Date(referral.receivedAt)),
   };
 }
 

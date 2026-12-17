@@ -2,11 +2,11 @@
  * Intake rules shared by the manual New referral form and the public outbox ingest.
  * Pure functions. The UI and the repository do the I/O.
  */
+import { NEAREST_CLINIC, NEXT_AVAILABLE_ORTHO } from '@/public/contract';
 import { format } from 'date-fns';
 import { AGE_GROUP_LABELS, REFERRAL_SOURCES, SOURCE_META, deriveAgeGroup, digitsOnly, isAuPhone, normaliseName, renderTemplate, unresolvedFields, type AgeGroup, type NewReferral, type ReferralFlags, type ReferralSource, type SmsTemplate, type Staff } from '@/domain';
 import type { Lookups } from '@/data/repository';
 import { EMAIL_PATTERN } from '@/public/format';
-import { NEAREST_CLINIC, NEXT_AVAILABLE_ORTHO, type PublicReferralPayload } from '@/public/bridge';
 
 export const CLINIC_TZ = 'Australia/Brisbane';
 
@@ -92,22 +92,6 @@ export function emptyIntake(today: string): IntakeState {
   };
 }
 
-/** Upgrades a saved draft from an older form version, so new fields always exist. */
-export function normaliseDraft(draft: Partial<IntakeState>, today: string): IntakeState {
-  const base = emptyIntake(today);
-  return {
-    ...base,
-    ...draft,
-    patient: { ...base.patient, ...draft.patient },
-    preferences: { ...base.preferences, ...draft.preferences },
-    flags: { ...base.flags, ...draft.flags },
-    referrer: { ...base.referrer, ...draft.referrer },
-    missing: { ...EMPTY_MISSING, ...draft.missing },
-    booking: { ...EMPTY_BOOKING, ...draft.booking },
-    urgentReason: draft.urgentReason ?? '',
-  };
-}
-
 export const SOURCE_OPTIONS = REFERRAL_SOURCES.map((value) => ({ value, label: SOURCE_META[value].label }));
 
 export const FLAG_OPTIONS: Array<{ key: keyof ReferralFlags; label: string; description: string }> = [
@@ -120,9 +104,9 @@ export const FLAG_OPTIONS: Array<{ key: keyof ReferralFlags; label: string; desc
 ];
 
 export const TEMPLATE_OPTIONS = [
-  { value: 'coax_1_standard', label: 'Coax #1, standard' },
-  { value: 'coax_1_existing_family', label: 'Coax #1, existing family' },
-  { value: 'coax_1_transfer', label: 'Coax #1, transfer' },
+  { value: 'coax_1_standard', label: 'SMS standard' },
+  { value: 'coax_1_existing_family', label: 'SMS existing family' },
+  { value: 'coax_1_transfer', label: 'SMS transfer' },
 ];
 
 /** The calendar day in the clinic timezone, as 'YYYY-MM-DD'. */
@@ -248,72 +232,6 @@ export function clinicForText(lookups: Lookups | undefined, clinicId: string | n
 
 /* ---------- public submissions ---------- */
 
-const ATTACHMENT_LABELS: Record<string, string> = {
-  xray_opg: 'X-ray or OPG',
-  referral_letter: 'Referral letter',
-  other: 'Other',
-};
-
-/** Maps a website submission onto the same referral shape a person would type. */
-export function publicToNewReferral(
-  envelope: { id: string; submittedAt: string; payload: PublicReferralPayload },
-  lookups: Lookups,
-  receivedAt: string,
-): NewReferral {
-  const { payload, id } = envelope;
-  const clinicKnown = payload.preferences.clinicId === NEAREST_CLINIC || lookups.clinics.some((c) => c.id === payload.preferences.clinicId);
-  const orthoKnown = payload.preferences.orthodontistId === NEXT_AVAILABLE_ORTHO || lookups.orthodontists.some((o) => o.id === payload.preferences.orthodontistId);
-  const isNearest = payload.preferences.clinicId === NEAREST_CLINIC || !clinicKnown;
-  const isNextAvailable = payload.preferences.orthodontistId === NEXT_AVAILABLE_ORTHO || !orthoKnown;
-
-  const notes: string[] = [`Website reference ${id}.`];
-  notes.push(payload.submitter === 'practice' ? 'Sent by a dentist or practice on the website form.' : 'Sent by the patient or a parent on the website form.');
-  if (!clinicKnown) notes.push(`Clinic choice "${payload.preferences.clinicId}" was not matched, so nearest is used.`);
-  if (!orthoKnown) notes.push(`Orthodontist choice "${payload.preferences.orthodontistId}" was not matched, so next available is used.`);
-  if (payload.preferences.interpreterLanguage) notes.push(`Interpreter: ${payload.preferences.interpreterLanguage}.`);
-  if (payload.preferences.femaleOrthodontist) notes.push('Female orthodontist requested.');
-  if (payload.preferences.urgentReason) notes.push(`Urgent: ${payload.preferences.urgentReason}`);
-  if (payload.preferences.comments) notes.push(payload.preferences.comments);
-  if (payload.attachments.length) {
-    const list = payload.attachments.map((a) => `${a.fileName} (${ATTACHMENT_LABELS[a.kind] ?? 'Other'})`).join('; ');
-    notes.push(`Files listed on the website, not yet received: ${list}.`);
-  }
-  notes.push('Consent to contact by text and phone given on the website form.');
-
-  const referrer = payload.referrer;
-  return {
-    receivedAt,
-    source: 'ethos_online',
-    submissionType: payload.submitter === 'practice' ? 'referring_patient' : 'new_appointment',
-    patientFirstName: payload.patient.firstName,
-    patientLastName: payload.patient.lastName,
-    dob: payload.patient.dob,
-    ageGroup: null,
-    phone: payload.patient.mobile,
-    contactPerson: payload.patient.guardianName,
-    email: payload.patient.email,
-    address: `${payload.patient.street}, ${payload.patient.suburb} ${payload.patient.postcode}`,
-    preferredClinicId: isNearest ? null : payload.preferences.clinicId,
-    preferredClinicIsNearest: isNearest,
-    preferredOrthodontistId: isNextAvailable ? null : payload.preferences.orthodontistId,
-    preferredOrthodontistIsNextAvailable: isNextAvailable,
-    referrerId: null,
-    referrerText: referrer
-      ? { name: referrer.practiceName, address: referrer.address, phone: referrer.phone, email: referrer.email }
-      : null,
-    comments: notes.join(' '),
-    flags: {
-      urgent: !!payload.preferences.urgentReason,
-      existingPatient: false,
-      sibling: false,
-      hcf: false,
-      languageSupport: !!payload.preferences.interpreterLanguage,
-      femaleOrthoRequested: payload.preferences.femaleOrthodontist,
-    },
-    assignedTo: null,
-  };
-}
-
 /* ---------- duplicates ---------- */
 
 /** Same phone (last 9 digits) or same name with the same date of birth. */
@@ -346,5 +264,5 @@ export function derivedAge(dob: string | null, receivedDate: string): AgeGroup |
 }
 
 export function displayDate(iso: string): string {
-  return format(new Date(`${iso}T12:00:00`), 'd MMM yyyy');
+  return format(new Date(`${iso}T12:00:00`), 'd MMM yy');
 }

@@ -3,16 +3,14 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { cn } from '@/lib/utils';
 import { ICONS } from '@/components/ui/icons';
 import { IconButton, Button } from '@/components/ui/button';
-import { Popover, Sheet } from '@/components/ui/overlays';
+import { Popover, Sheet, Tooltip } from '@/components/ui/overlays';
 import { Toaster } from '@/components/ui/toast';
-import { MockLiveSync } from '@/features/queue/MockLiveSync';
 import { useSettings, useSmsMessages } from '@/data/hooks';
-import { PublicOutboxBridge } from '@/features/intake';
+import { canDo } from '@/domain';
 import { useAuth, ROLE_LABELS } from './auth';
-import { NAV_GROUPS, navForRole, type NavGroup, type NavItem } from './nav';
+import { NAV_GROUPS, navForUser, type NavGroup, type NavItem } from './nav';
 import { useReferrerNotifications } from '@/data/hooks';
 import { CommandPalette } from './CommandPalette';
-import { DemoClock } from './DemoClock';
 import { IdleLock } from './IdleLock';
 import { OfflineBanner } from './OfflineBanner';
 
@@ -40,18 +38,26 @@ export function AppShell() {
   const navigate = useNavigate();
   const settings = useSettings();
   // Inbox badge: the server counts the items that need action (a total, not a page).
-  const inbox = useSmsMessages({ needsReview: true, limit: 1 });
+  // Each of these asks the server for something a role may not hold, so they wait for the permission.
+  const canNew = canDo(user, 'referral.create');
+  const canInbox = canDo(user, 'sms.review');
+  const canNotices = canDo(user, 'notice.manage');
+  const inbox = useSmsMessages({ needsReview: true, limit: 1 }, canInbox);
+  // Sidebar badge: replies nobody has read yet. The server returns the total, not a page.
+  const unreadInbox = useSmsMessages({ direction: 'inbound', needsReview: true, unreadOnly: true, limit: 1 }, canInbox);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
-  const items = user ? navForRole(user.role) : [];
+  const items = user ? navForUser(user) : [];
   const bottomItems = items.filter((i) => i.bottom);
+  const firstGroup = NAV_GROUPS.find((g) => items.some((i) => i.group === g && i.sidebar !== false));
   const current = items.find((item) => isActive(item, location.pathname)) ?? null;
   // Inbox count: replies to action and failed texts, the two things Inbox needs a person for.
   const inboxCount = inbox.data?.total ?? 0;
+  const unreadCount = unreadInbox.data?.total ?? 0;
   // Referrer notices waiting to be sent, shown as a count on the sidebar link.
-  const notices = useReferrerNotifications();
+  const notices = useReferrerNotifications(undefined, undefined, canNotices);
   const unsentNotices = useMemo(() => (notices.data ?? []).filter((n) => n.status === 'pending').length, [notices.data]);
 
   // Global keys: Ctrl+K (or Cmd+K) opens the palette. "n" starts a new referral when not typing.
@@ -64,13 +70,13 @@ export function AppShell() {
       }
       const target = e.target as HTMLElement | null;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
-      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'n') {
+      if (canNew && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'n') {
         navigate('/referrals/new');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [navigate]);
+  }, [navigate, canNew]);
 
   // Close the phone menu when the route changes.
   useEffect(() => {
@@ -79,8 +85,8 @@ export function AppShell() {
 
   if (!user) return null;
 
-  const signOutNow = () => {
-    signOut();
+  const signOutNow = async () => {
+    await signOut();
     navigate('/login');
   };
 
@@ -123,28 +129,31 @@ export function AppShell() {
 
         <IconButton icon="search" aria-label="Search patients, phone numbers, referrers" className="text-white hover:bg-white/10 md:hidden" onClick={() => setPaletteOpen(true)} />
         <div className="flex shrink-0 items-center gap-2">
-          {settings.data?.demoClockEnabled && user.role === 'manager' ? <span className="hidden xl:inline-flex"><DemoClock /></span> : null}
-          <Link
-            to="/referrals/new"
-            className="hidden h-10 items-center gap-2 rounded-control bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-hover md:inline-flex"
-          >
-            <ICONS.plus size={16} strokeWidth={1.5} aria-hidden="true" />
-            New referral
-          </Link>
-          <button
-            type="button"
-            onClick={() => navigate('/inbox')}
-            aria-label={`Inbox, ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'} to action`}
-            className="relative inline-flex size-10 items-center justify-center rounded-control hover:bg-white/10"
-          >
-            <ICONS.bell size={20} strokeWidth={1.5} aria-hidden="true" />
-            {inboxCount > 0 ? (
-              <span className="tabular absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-pill bg-danger px-1 text-[11px] font-semibold leading-none text-white">
-                {inboxCount > 99 ? '99+' : inboxCount}
-              </span>
-            ) : null}
-          </button>
-          <AccountMenu name={user.name} role={ROLE_LABELS[user.role]} initials={initialsOf(user.name)} onSwitchRole={signOutNow} onSignOut={signOutNow} />
+          {canNew ? (
+            <Link
+              to="/referrals/new"
+              className="hidden h-10 items-center gap-2 rounded-control bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-hover md:inline-flex"
+            >
+              <ICONS.plus size={16} strokeWidth={1.5} aria-hidden="true" />
+              New referral
+            </Link>
+          ) : null}
+          {canInbox ? (
+            <button
+              type="button"
+              onClick={() => navigate('/inbox')}
+              aria-label={`Inbox, ${inboxCount} ${inboxCount === 1 ? 'item' : 'items'} to action`}
+              className="relative inline-flex size-10 items-center justify-center rounded-control hover:bg-white/10"
+            >
+              <ICONS.bell size={20} strokeWidth={1.5} aria-hidden="true" />
+              {inboxCount > 0 ? (
+                <span className="tabular absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-pill bg-danger px-1 text-[11px] font-semibold leading-none text-white">
+                  {inboxCount > 99 ? '99+' : inboxCount}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+          <AccountMenu name={user.name} role={ROLE_LABELS[user.role]} initials={initialsOf(user.name)} onSignOut={signOutNow} />
         </div>
       </header>
 
@@ -158,29 +167,35 @@ export function AppShell() {
       >
         <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-2 py-4">
           {NAV_GROUPS.map((group) => {
-            const groupItems = items.filter((i) => i.group === group);
+            const groupItems = items.filter((i) => i.group === group && i.sidebar !== false);
             if (groupItems.length === 0) return null;
+            const first = group === firstGroup;
             return (
               <div key={group} className="flex flex-col gap-0.5">
-                <p className={cn('px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted', collapsed ? 'hidden' : 'hidden lg:block')}>{group}</p>
+                {/* The first group's label row also carries the expand and collapse toggle, right aligned. */}
+                <div className={cn('flex items-center', first && (collapsed ? 'justify-center' : 'justify-center lg:justify-between'))}>
+                  <p className={cn('px-3 pb-1 text-xs font-semibold uppercase tracking-wide text-ink-muted', collapsed ? 'hidden' : 'hidden lg:block')}>{group}</p>
+                  {first ? (
+                    <Tooltip content={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} side="right">
+                      <button
+                        type="button"
+                        onClick={() => setCollapsed((c) => !c)}
+                        aria-expanded={!collapsed}
+                        aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                        className="flex h-6 w-6 items-center justify-center rounded-control text-ink-muted hover:bg-panel hover:text-ink"
+                      >
+                        {collapsed ? <ICONS.chevronRight size={16} strokeWidth={1.5} aria-hidden="true" /> : <ICONS.chevronLeft size={16} strokeWidth={1.5} aria-hidden="true" />}
+                      </button>
+                    </Tooltip>
+                  ) : null}
+                </div>
                 {groupItems.map((item) => (
-                  <SideLink key={item.to} item={item} active={isActive(item, location.pathname)} compact={collapsed} badge={item.to === '/notices' ? unsentNotices : 0} />
+                  <SideLink key={item.to} item={item} active={isActive(item, location.pathname)} compact={collapsed} badge={item.to === '/notices' ? unsentNotices : item.to === '/inbox' ? unreadCount : 0} badgeLabel={item.to === '/inbox' ? 'unread' : 'to send'} />
                 ))}
               </div>
             );
           })}
         </nav>
-        <div className="flex flex-col gap-1 border-t border-line p-2">
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-expanded={!collapsed}
-            className={cn('flex h-10 items-center gap-3 rounded-control px-3 text-base text-ink-muted hover:bg-panel hover:text-ink', collapsed && 'justify-center px-0')}
-          >
-            {collapsed ? <ICONS.chevronRight size={20} strokeWidth={1.5} aria-hidden="true" /> : <ICONS.back size={20} strokeWidth={1.5} aria-hidden="true" />}
-            {collapsed ? <span className="sr-only">Expand sidebar</span> : 'Collapse'}
-          </button>
-        </div>
       </aside>
 
       <OfflineBanner />
@@ -245,17 +260,12 @@ export function AppShell() {
           <Button variant="secondary" icon="logout" onClick={signOutNow}>
             Sign out
           </Button>
-          <Button variant="ghost" onClick={signOutNow}>
-            Switch role (prototype)
-          </Button>
         </div>
       </Sheet>
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={items} />
       <IdleLock minutes={settings.data?.idleLockMinutes ?? 15} />
-      <PublicOutboxBridge />
       <Toaster />
-      <MockLiveSync />
     </div>
   );
 }
@@ -272,20 +282,18 @@ function MoreGroup({ group, items, active }: { group: NavGroup; items: NavItem[]
 }
 
 /**
- * The one identity control. Avatar in the top bar. The menu shows the name and role, then Switch role (prototype)
+ * The one identity control. Avatar in the top bar. The menu shows the name and role
  * and Sign out. The accessible name starts "Logged in as".
  */
 function AccountMenu({
   name,
   role,
   initials,
-  onSwitchRole,
   onSignOut,
 }: {
   name: string;
   role: string;
   initials: string;
-  onSwitchRole: () => void;
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -315,18 +323,6 @@ function AccountMenu({
           role="menuitem"
           onClick={() => {
             setOpen(false);
-            onSwitchRole();
-          }}
-          className="flex h-10 items-center gap-2 rounded-control px-2 text-left text-base text-ink hover:bg-panel"
-        >
-          <ICONS.referrers size={16} strokeWidth={1.5} aria-hidden="true" />
-          Switch role (prototype)
-        </button>
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setOpen(false);
             onSignOut();
           }}
           className="flex h-10 items-center gap-2 rounded-control px-2 text-left text-base text-ink hover:bg-panel"
@@ -339,14 +335,13 @@ function AccountMenu({
   );
 }
 
-function SideLink({ item, active, compact = false, badge = 0 }: { item: NavItem; active: boolean; compact?: boolean; badge?: number }) {
+function SideLink({ item, active, compact = false, badge = 0, badgeLabel = 'to send' }: { item: NavItem; active: boolean; compact?: boolean; badge?: number; badgeLabel?: string }) {
   const Icon = ICONS[item.icon];
-  return (
+  const link = (
     <NavLink
       to={item.to}
       end={item.match === 'exact'}
       aria-label={compact ? item.label : undefined}
-      title={compact ? item.label : undefined}
       aria-current={active ? 'page' : undefined}
       className={cn(
         'relative flex h-10 items-center gap-3 rounded-control px-3 text-base text-ink-muted hover:bg-panel hover:text-ink',
@@ -358,12 +353,13 @@ function SideLink({ item, active, compact = false, badge = 0 }: { item: NavItem;
       <Icon size={20} strokeWidth={1.5} aria-hidden="true" className={active ? 'text-accent' : undefined} />
       <span className={cn(compact ? 'hidden' : 'hidden lg:inline')}>{item.label}</span>
       {badge > 0 ? (
-        <span aria-label={`${badge} to send`} className={cn('tabular rounded-full bg-accent-subtle px-2 text-xs font-semibold text-ink', compact ? 'absolute right-1 top-1 px-1' : 'ml-auto')}>
+        <span aria-label={`${badge} ${badgeLabel}`} className={cn('tabular rounded-full bg-accent-subtle px-2 text-xs font-semibold text-ink', compact ? 'absolute right-1 top-1 px-1' : 'ml-auto')}>
           {badge}
         </span>
       ) : null}
     </NavLink>
   );
+  return compact ? <Tooltip content={item.label} side="right">{link}</Tooltip> : link;
 }
 
 function BottomLink({ item, active }: { item: NavItem; active: boolean }) {

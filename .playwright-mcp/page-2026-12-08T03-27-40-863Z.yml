@@ -1,0 +1,232 @@
+- generic [ref=f47e3]:
+  - banner [ref=f47e4]:
+    - img "Ethos Orthodontics" [ref=f47e5]
+  - main [ref=f47e6]:
+    - form "refer a patient" [ref=f47e7]:
+      - generic [ref=f47e8]:
+        - text: Leave this field empty
+        - textbox [ref=f47e9]
+      - heading "refer a patient" [level=1] [ref=f47e10]
+      - paragraph [ref=f47e11]: Welcome to Ethos Orthodontics. Choose what you are sending, then fill in the form and submit it once. It takes about three minutes. Nothing is saved on this device, so keep this page open until you submit.
+      - region "Get started" [ref=f47e12]:
+        - heading "Get started" [level=2] [ref=f47e13]:
+          - generic [aria-hidden] [ref=f47e14]: "1"
+          - text: Get started
+        - group "Are you submitting this for:" [ref=f47e16]:
+          - generic [ref=f47e18] [cursor=pointer]:
+            - radio "New patient appointment request You are the patient, or the parent or guardian, and want to book an appointment." [ref=f47e19]
+            - generic [ref=f47e20]:
+              - generic [ref=f47e21]: New patient appointment request
+              - generic [ref=f47e22]: You are the patient, or the parent or guardian, and want to book an appointment.
+          - generic [ref=f47e23] [cursor=pointer]:
+            - radio "Referring a patient You are a dentist or practice referring a patient to Ethos." [checked] [ref=f47e24]
+            - generic [ref=f47e25]:
+              - generic [ref=f47e26]: Referring a patient
+              - generic [ref=f47e27]: You are a dentist or practice referring a patient to Ethos.
+      - region "Who are you referring to" [ref=f47e28]:
+        - heading "Who are you referring to" [level=2] [ref=f47e29]:
+          - generic [aria-hidden] [ref=f47e30]: "2"
+          - text: Who are you referring to
+        - paragraph [ref=f47e31]: The orthodontist, the branch or both, and the day of the referral.
+        - generic [ref=f47e32]:
+          - generic [ref=f47e33]:
+            - generic [ref=f47e34]:
+              - generic [ref=f47e35]: Orthodontist
+              - combobox "Orthodontist" [ref=f47e36]:
+                - option "Select an orthodontist" [selected]
+                - option "Anna Chang"
+                - option "Catherine O'Shea"
+                - option "Julia Dando"
+                - option "Kate Barker"
+                - option "Katherine Thompson"
+                - option "Keith Chan"
+                - option "Kent Farmer"
+                - option "Kwok Ki Ling"
+                - option "Marcus Tod"
+                - option "Melissa Nguyen"
+                - option "Nadine McGiffin"
+                - option "Oscar Renison"
+                - option "Shari Prove"
+                - option "Ting Lin"
+                - option "Zak Sullivan"
+            - generic [ref=f47e37]:
+              - generic [ref=f47e38]: Branch
+              - combobox "Branch" [ref=f47e39]:
+                - option "Select a branch" [selected]
+                - option "Browns Plains"
+                - option "Carindale"
+                - option "Clayfield"
+                - option "Cleveland"
+                - option "Ferny Hills"
+                - option "Loganholme"
+                - option "Noosa"
+                - option "North Lakes"
+                - option "Redcliffe"
+                - option "Toowong"
+                - option "Townsville"
+                - option "Upper Coomera"
+                - option "Upper Mt Gravatt"
+            - generic [ref=f47e40]:
+              - generic [ref=f47e41]: Date of referral
+              - generic [ref=f47e42]:
+                - textbox "Date of referral" [ref=f47e43]:
+                  - /placeholder: DD/MM/YYYY
+                  - text: 08/12/2026
+                - button "Choose a date from the calendar" [expanded] [ref=f47e44]
+              - dialog [ref=f47e158]:
+                - generic [ref=f47e159]:
+                  - button "Previous month" [active] [ref=f47e160]: ‹
+                  - paragraph [ref=f47e161]: December 2026
+                  - button "Next month" [ref=f47e162]: ›
+                - generic [ref=f47e163]:
+                  - generic [ref=f47e164]: Mo
+                  - generic [ref=f47e165]: Tu
+                  - generic [ref=f47e166]: We
+                  - generic [ref=f47e167]: Th
+                  - generic [ref=f47e168]: Fr
+                  - generic [ref=f47e169]: Sa
+                  - generic [ref=f47e170]: Su
+                - generic [ref=f47e171]:
+                  - button "Tuesday 1 December 2026" [ref=f47e173]: "1"
+                  - button "Wednesday 2 December 2026" [ref=f47e174]: "2"
+                  - button "Thursday 3 December 2026" [ref=f47e175]: "3"
+                  - button "Friday 4 December 2026" [ref=f47e176]: "4"
+                  - button "Saturday 5 December 2026" [ref=f47e177]: "5"
+                  - button "Sunday 6 December 2026" [ref=f47e178]: "6"
+                  - button "Monday 7 December 2026" [ref=f47e179]: "7"
+                  - button "Tuesday 8 December 2026" [pressed] [ref=f47e180]: "8"
+                  - button "Wednesday 9 December 2026" [disabled] [ref=f47e181]: "9"
+                  - button "Thursday 10 December 2026" [disabled] [ref=f47e182]: "10"
+                  - button "Friday 11 December 2026" [disabled] [ref=f47e183]: "11"
+                  - button "Saturday 12 December 2026" [disabled] [ref=f47e184]: "12"
+                  - button "Sunday 13 December 2026" [disabled] [ref=f47e185]: "13"
+                  - button "Monday 14 December 2026" [disabled] [ref=f47e186]: "14"
+                  - button "Tuesday 15 December 2026" [disabled] [ref=f47e187]: "15"
+                  - button "Wednesday 16 December 2026" [disabled] [ref=f47e188]: "16"
+                  - button "Thursday 17 December 2026" [disabled] [ref=f47e189]: "17"
+                  - button "Friday 18 December 2026" [disabled] [ref=f47e190]: "18"
+                  - button "Saturday 19 December 2026" [disabled] [ref=f47e191]: "19"
+                  - button "Sunday 20 December 2026" [disabled] [ref=f47e192]: "20"
+                  - button "Monday 21 December 2026" [disabled] [ref=f47e193]: "21"
+                  - button "Tuesday 22 December 2026" [disabled] [ref=f47e194]: "22"
+                  - button "Wednesday 23 December 2026" [disabled] [ref=f47e195]: "23"
+                  - button "Thursday 24 December 2026" [disabled] [ref=f47e196]: "24"
+                  - button "Friday 25 December 2026" [disabled] [ref=f47e197]: "25"
+                  - button "Saturday 26 December 2026" [disabled] [ref=f47e198]: "26"
+                  - button "Sunday 27 December 2026" [disabled] [ref=f47e199]: "27"
+                  - button "Monday 28 December 2026" [disabled] [ref=f47e200]: "28"
+                  - button "Tuesday 29 December 2026" [disabled] [ref=f47e201]: "29"
+                  - button "Wednesday 30 December 2026" [disabled] [ref=f47e202]: "30"
+                  - button "Thursday 31 December 2026" [disabled] [ref=f47e203]: "31"
+                - generic [ref=f47e204]:
+                  - button "Clear" [ref=f47e205]
+                  - button "Today" [disabled] [ref=f47e206]
+          - paragraph [ref=f47e48]: Choose an orthodontist, a branch or both. The date is today unless you are entering an earlier referral.
+      - region "Patient details" [ref=f47e49]:
+        - heading "Patient details" [level=2] [ref=f47e50]:
+          - generic [aria-hidden] [ref=f47e51]: "3"
+          - text: Patient details
+        - generic [ref=f47e52]:
+          - generic [ref=f47e53]:
+            - generic [ref=f47e54]:
+              - generic [ref=f47e55]: First name
+              - textbox "First name" [ref=f47e56]
+            - generic [ref=f47e57]:
+              - generic [ref=f47e58]: Last name
+              - textbox "Last name" [ref=f47e59]
+          - generic [ref=f47e60]:
+            - generic [ref=f47e61]:
+              - generic [ref=f47e62]: Date of birth
+              - paragraph [ref=f47e63]: For example 04/11/2014.
+              - textbox "Date of birth" [ref=f47e64]:
+                - /placeholder: DD/MM/YYYY
+            - generic [ref=f47e65]:
+              - generic [ref=f47e66]: Mobile number
+              - paragraph [ref=f47e67]: We text the patient from this number.
+              - textbox "Mobile number" [ref=f47e68]:
+                - /placeholder: 04xx xxx xxx
+          - generic [ref=f47e69]:
+            - generic [ref=f47e70]: Email address(optional)
+            - textbox "Email address(optional)" [ref=f47e71]
+          - generic [ref=f47e72]:
+            - generic [ref=f47e73]: Street address
+            - textbox "Street address" [ref=f47e74]
+          - generic [ref=f47e75]:
+            - generic [ref=f47e76]:
+              - generic [ref=f47e77]: Suburb
+              - textbox "Suburb" [ref=f47e78]
+            - generic [ref=f47e79]:
+              - generic [ref=f47e80]: Postcode(optional)
+              - textbox "Postcode(optional)" [ref=f47e81]
+          - generic [ref=f47e82]:
+            - generic [ref=f47e83]:
+              - generic [ref=f47e84]: Comments
+              - paragraph [ref=f47e85]: The reason for the referral and anything we should know.
+              - textbox "Comments" [ref=f47e86]
+            - paragraph [ref=f47e87]: 0 of 1,000
+          - group "Anything we should arrange?" [ref=f47e88]:
+            - generic [ref=f47e91] [cursor=pointer]:
+              - checkbox "The patient or parent needs an interpreter" [ref=f47e92]
+              - generic [ref=f47e93]: The patient or parent needs an interpreter
+            - generic [ref=f47e96] [cursor=pointer]:
+              - checkbox "Request a female orthodontist We will try to match this, but it cannot always be guaranteed." [ref=f47e97]
+              - generic [ref=f47e98]:
+                - generic [ref=f47e99]: Request a female orthodontist
+                - generic [ref=f47e100]: We will try to match this, but it cannot always be guaranteed.
+            - generic [ref=f47e102] [cursor=pointer]:
+              - checkbox "This is urgent For example pain, trauma or a treatment that cannot wait." [ref=f47e103]
+              - generic [ref=f47e104]:
+                - generic [ref=f47e105]: This is urgent
+                - generic [ref=f47e106]: For example pain, trauma or a treatment that cannot wait.
+      - region "Your details" [ref=f47e107]:
+        - heading "Your details" [level=2] [ref=f47e108]:
+          - generic [aria-hidden] [ref=f47e109]: "4"
+          - text: Your details
+        - paragraph [ref=f47e110]: The referring dentist or practice. We use these to send you updates on this referral.
+        - generic [ref=f47e111]:
+          - generic [ref=f47e112]:
+            - generic [ref=f47e113]:
+              - generic [ref=f47e114]: Your first name
+              - textbox "Your first name" [ref=f47e115]
+            - generic [ref=f47e116]:
+              - generic [ref=f47e117]: Your last name
+              - textbox "Your last name" [ref=f47e118]
+          - generic [ref=f47e119]:
+            - generic [ref=f47e120]: Practice name(optional)
+            - paragraph [ref=f47e121]: For example Smith Dental.
+            - textbox "Practice name(optional)" [ref=f47e122]
+          - generic [ref=f47e123]:
+            - generic [ref=f47e124]:
+              - generic [ref=f47e125]: Practice phone
+              - textbox "Practice phone" [ref=f47e126]:
+                - /placeholder: 07 xxxx xxxx
+            - generic [ref=f47e127]:
+              - generic [ref=f47e128]: Practice email
+              - textbox "Practice email" [ref=f47e129]
+          - generic [ref=f47e130]:
+            - generic [ref=f47e131]:
+              - generic [ref=f47e132]: Practice street address
+              - textbox "Practice street address" [ref=f47e133]
+            - generic [ref=f47e134]:
+              - generic [ref=f47e135]: Practice suburb
+              - textbox "Practice suburb" [ref=f47e136]
+      - region "Files" [ref=f47e137]:
+        - heading "Files" [level=2] [ref=f47e138]:
+          - generic [aria-hidden] [ref=f47e139]: "5"
+          - text: Files
+        - generic [ref=f47e141]:
+          - generic [ref=f47e142]: Referral letter, X-rays or OPG(optional)
+          - paragraph [ref=f47e143]: PDF, JPEG or PNG. Up to 2 MB each, and up to 6 files. Attaching them saves a call back.
+          - button "Referral letter, X-rays or OPG(optional)" [ref=f47e144]
+      - region "Submit" [ref=f47e145]:
+        - heading "Submit" [level=2] [ref=f47e146]:
+          - generic [aria-hidden] [ref=f47e147]: "6"
+          - text: Submit
+        - generic [ref=f47e148]:
+          - generic [ref=f47e150] [cursor=pointer]:
+            - checkbox "The patient or their parent or guardian agrees to Ethos Orthodontics contacting them about this referral by text message and phone. We use these details only to arrange this referral, and we do not share them for marketing." [ref=f47e151]
+            - generic [ref=f47e152]:
+              - generic [ref=f47e153]: The patient or their parent or guardian agrees to Ethos Orthodontics contacting them about this referral by text message and phone.
+              - generic [ref=f47e154]: We use these details only to arrange this referral, and we do not share them for marketing.
+          - button "Submit referral" [ref=f47e155]
+      - paragraph [ref=f47e156]: We use your details only to arrange this referral. Nothing is shared for marketing.

@@ -21,6 +21,7 @@ const ICON_TONE: Record<SoftTone, string> = {
   warning: 'text-warn',
   info: 'text-info',
   success: 'text-ok',
+  brown: 'text-brown',
 };
 
 export function PillFilter({ label, count, icon, active = false, onClick, tone = 'neutral', className }: PillFilterProps) {

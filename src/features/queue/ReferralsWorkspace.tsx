@@ -1,56 +1,61 @@
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { ColumnDef } from '@tanstack/react-table';
-import { SOURCE_META, STATUS_META, REFERRAL_SOURCES, REFERRAL_STATUSES, nextAction, type ReferralSource, type ReferralStatus } from '@/domain';
+import { SOURCE_META, STATUS_META, REFERRAL_SOURCES, REFERRAL_STATUSES, formatMonth, isOpenStatus, monthOfRange, monthRange, nextAction, type ReferralSource, type ReferralStatus } from '@/domain';
 import { Button } from '@/components/ui/button';
-import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
-import { Checkbox, Field, Input, Select } from '@/components/ui/forms';
-import { DatePicker } from '@/components/ui/date-picker';
-import { DataTable, sortOptions, type Density } from '@/components/ui/data-table';
+import { Field, Input } from '@/components/ui/forms';
+import { MonthPicker } from '@/components/ui/month-picker';
+import { DataTable, sortOptions } from '@/components/ui/data-table';
 import { MobileListControls, type ActiveFilterChip, type FilterGroup } from '@/components/ui/list-controls';
 import { EmptyState } from '@/components/ui/surfaces';
 import { PageHeader } from '@/components/ui/page-header';
-import { Popover } from '@/components/ui/overlays';
-import { KpiCard } from '@/components/ui/kpi-card';
-import { PillFilter } from '@/components/ui/pill-filter';
-import { StatusBadge } from '@/components/ui/badges';
+import { ViewCards, type ViewCardItem } from '@/components/ui/view-cards';
+import { StatusBadge, statusRowClass } from '@/components/ui/badges';
 import { notifyError, notifySuccess } from '@/components/ui/toast';
 import { ICONS } from '@/components/ui/icons';
-import { useDemoNow, useReferrals, useReferrerSearch, useSettings } from '@/data/hooks';
+import { useLookups, useNow, useReferrals, useSettings } from '@/data/hooks';
 import { useDebouncedValue, useServerList } from '@/data/use-server-list';
-import type { ReferralRow, ReferralSortField } from '@/data/repository';
-import { useNames, isTyping, useReferralSummary, exportReferralsCsv } from './queue-hooks';
-import { clinicDay, receivedDate, sourceLabel } from './queue-model';
-import { NextActionText, PatientCell, ReferrerLink, StatusCell, stepText } from './parts';
+import { BATCH_MAX_ROWS, type BatchResult, type BatchSelection, type ReferralRow, type ReferralSortField } from '@/data/repository';
+import { BatchBar, PageSelectCheckbox, RowSelectCheckbox, SelectionProvider, useRowSelection } from '@/components/ui/batch-selection';
+import { BatchDialog, SkippedDialog, notifyBatchResult, type BatchDialogKind } from './BatchDialog';
+import { SendMessagesDialog } from './SendMessagesDialog';
+import { BatchMoreMenu } from './BatchMenu';
+import { useNames, useSessionUser, isTyping, useReferralSummary, exportReferralsCsv } from './queue-hooks';
+import { NO_PHONE_REASON, AGE_OPTIONS, canText, clinicDay, receivedDate, sourceLabel } from './queue-model';
+import { NextActionText, NextCell, OwnerBadge, PatientCell, ReferrerLink, StatusCell } from './parts';
 import { ReferralDrawer } from './ReferralDrawer';
 import { Link } from 'react-router-dom';
+import { MultiSelect } from '@/components/ui/multi-select';
+import { PillFilter } from '@/components/ui/pill-filter';
+import { OwnerPills, pillClass } from './OwnerPills';
 
 export interface Filters {
   search: string;
-  status: '' | ReferralStatus;
-  step: '' | '0' | '1' | '2' | '3' | '4';
-  clinicId: string;
-  orthodontistId: string;
-  source: '' | ReferralSource;
-  referrerId: string | null;
-  referrerLabel: string;
+  /** Each list is the ticked values. Empty means all, with no filter applied. */
+  statuses: ReferralStatus[];
+  clinicIds: string[];
+  orthodontistIds: string[];
+  sources: ReferralSource[];
+  ageGroups: Array<'A' | 'Y' | 'C' | 'none'>;
+  /** A staff id, or null for everyone. */
+  ownerId: string | null;
   receivedFrom: string | null;
   receivedTo: string | null;
-  overdue: boolean;
+  /** The selected summary card (DESIGN.md 10.2). */
+  view: RefView;
 }
 
 export const EMPTY_FILTERS: Filters = {
   search: '',
-  status: '',
-  step: '',
-  clinicId: '',
-  orthodontistId: '',
-  source: '',
-  referrerId: null,
-  referrerLabel: '',
+  statuses: [],
+  clinicIds: [],
+  orthodontistIds: [],
+  sources: [],
+  ageGroups: [],
+  ownerId: null,
   receivedFrom: null,
   receivedTo: null,
-  overdue: false,
+  view: 'all',
 };
 
 /** Default order: most recently received first. */
@@ -68,30 +73,40 @@ const SORT_FIELDS: ColumnDef<ReferralRow, unknown>[] = [
   { id: 'ortho', header: 'Orthodontist', meta: { sortField: 'orthodontist' } },
   { id: 'referrer', header: 'Referrer', meta: { sortField: 'referrer' } },
   { id: 'source', header: 'Source', meta: { sortField: 'source' } },
-  { id: 'step', header: 'Step', meta: { sortField: 'currentStep' } },
-  { id: 'next', header: 'Next action', meta: { sortField: 'nextActionAt' } },
+  { id: 'next', header: 'Action', meta: { sortField: 'nextActionAt' } },
   { id: 'status', header: 'Status', meta: { sortField: 'status' } },
-  { id: 'assigned', header: 'Assigned', meta: { sortField: 'assignedTo' } },
+  { id: 'assigned', header: 'Owner', meta: { sortField: 'assignedTo' } },
 ];
 
-const EMPTY_SUMMARY = { total: 0, active: 0, booked: 0, toCall: 0, overdue: 0 };
+const EMPTY_SUMMARY = { total: 0, active: 0, booked: 0, toCall: 0, overdue: 0, dnc: 0, statuses: {} as Record<string, number>, owners: {} as Record<string, number> };
 
-interface SavedView {
-  id: string;
-  name: string;
-  filters: Filters;
+type RefView = 'all' | 'active' | 'overdue' | 'to_call_us' | 'booked' | 'do_not_contact';
+const VIEW_LABELS: Record<RefView, string> = {
+  all: 'All',
+  active: 'Active',
+  overdue: 'Overdue',
+  to_call_us: 'To call us',
+  booked: 'Booked',
+  do_not_contact: 'Do not contact',
+};
+const OPEN_STATUSES = REFERRAL_STATUSES.filter((s) => isOpenStatus(s));
+/** Status filter meaning "nothing matches" (the card and the Status select disagree). */
+const NO_STATUS = ['__none__' as ReferralStatus];
+
+/** Adds the selected card to the filter bar's query. The summary counts use the query WITHOUT this. */
+function withView<Q extends { statuses?: ReferralStatus[]; dueBefore?: string }>(q: Q, view: RefView, nowIso: string): Q {
+  if (view === 'all') return q;
+  if (view === 'overdue') return { ...q, dueBefore: nowIso };
+  const wanted: ReferralStatus[] = view === 'active' ? OPEN_STATUSES : [view];
+  const statuses = q.statuses ? q.statuses.filter((s) => wanted.includes(s)) : wanted;
+  return { ...q, statuses: statuses.length ? statuses : NO_STATUS };
 }
 
-/** Saved views live in memory for this session only. They are not stored in the browser. */
-const memoryViews: SavedView[] = [];
-
 const ACTIVE_FILTER_COUNT = (f: Filters) =>
-  [f.search, f.status, f.step, f.clinicId, f.orthodontistId, f.source, f.referrerId, f.receivedFrom, f.receivedTo, f.overdue ? 'x' : ''].filter(Boolean).length;
-
-const STEP_LABELS: Record<string, string> = { '0': 'Coax #1', '1': 'Day 1 call', '2': 'Day 14 call', '3': '3 month final', '4': 'Finished' };
+  [f.search, f.statuses.length, f.clinicIds.length, f.orthodontistIds.length, f.sources.length, f.ageGroups.length, f.ownerId, f.receivedFrom, f.receivedTo, f.view !== 'all' ? 'x' : ''].filter(Boolean).length;
 
 /**
- * Referrals list with search, filters, saved views, density and CSV export. On 1280px and wider the list
+ * Referrals list with search, filters and CSV export. On 1280px and wider the list
  * sits beside the open referral. Used by both /referrals and /referrals/:id, so the list keeps its place.
  * Every filter, search, sort and page is a server query. Phone: search stays above; every other filter
  * lives in the grouped Filter sheet, and sorting in the Sort sheet.
@@ -99,15 +114,12 @@ const STEP_LABELS: Record<string, string> = { '0': 'Coax #1', '1': 'Day 1 call',
 export function ReferralsWorkspace() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const now = useDemoNow();
+  const now = useNow();
   const settings = useSettings();
   const names = useNames();
+  const user = useSessionUser();
+  const lookups = useLookups();
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
-  const [density, setDensity] = useState<Density>('comfortable');
-  const [views, setViews] = useState<SavedView[]>(memoryViews);
-  const [viewName, setViewName] = useState<string | null>(null);
-  const [referrerQuery, setReferrerQuery] = useState('');
-  const [moreOpen, setMoreOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const openId = id ?? null;
 
@@ -128,44 +140,65 @@ export function ReferralsWorkspace() {
   const list = useServerList<ReferralSortField, ReferralRow>({
     columns: SORT_FIELDS,
     initialSorting: DEFAULT_SORT,
-    resetOn: [debouncedSearch, filters.status, filters.step, filters.clinicId, filters.orthodontistId, filters.source, filters.referrerId, filters.receivedFrom, filters.receivedTo, filters.overdue],
+    resetOn: [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo, filters.view],
   });
 
   const filterQuery = useMemo(
     () => ({
       search: debouncedSearch || undefined,
-      statuses: filters.status ? [filters.status] : undefined,
-      currentStep: filters.step === '' ? undefined : Number(filters.step),
-      clinicId: filters.clinicId || undefined,
-      orthodontistId: filters.orthodontistId || undefined,
-      source: filters.source || undefined,
-      referrerId: filters.referrerId ?? undefined,
+      statuses: filters.statuses.length ? filters.statuses : undefined,
+      clinicIds: filters.clinicIds.length ? filters.clinicIds : undefined,
+      orthodontistIds: filters.orthodontistIds.length ? filters.orthodontistIds : undefined,
+      sources: filters.sources.length ? filters.sources : undefined,
+      ageGroups: filters.ageGroups.length ? filters.ageGroups : undefined,
+      ownerId: filters.ownerId ?? undefined,
       receivedFrom: filters.receivedFrom ?? undefined,
       receivedTo: filters.receivedTo ?? undefined,
-      dueBefore: filters.overdue ? now.toISOString() : undefined,
     }),
-    [debouncedSearch, filters, now],
+    // The filter bar only. The card (filters.view) is added by withView, so the card counts never move when a card is picked.
+    [debouncedSearch, filters.statuses, filters.clinicIds, filters.orthodontistIds, filters.sources, filters.ageGroups, filters.ownerId, filters.receivedFrom, filters.receivedTo],
   );
-  const rowsQuery = useReferrals({ ...filterQuery, orderBy: list.orderBy, offset: list.offset, limit: list.limit });
+  const listQuery = useMemo(() => withView(filterQuery, filters.view, now.toISOString()), [filterQuery, filters.view, now]);
+  const rowsQuery = useReferrals({ ...listQuery, orderBy: list.orderBy, offset: list.offset, limit: list.limit });
   const rows = rowsQuery.data?.items ?? [];
   const total = rowsQuery.data?.total ?? 0;
+  // Row selection for batch actions. Selecting every match runs the same filters on the server.
+  const pageIds = useMemo(() => (rowsQuery.data?.items ?? []).filter(canText).map((r) => r.id), [rowsQuery.data]);
+  const selection = useRowSelection({ pageIds, matchingCount: total, resetKey: `${debouncedSearch}|${JSON.stringify(filters)}` });
+  const [batch, setBatch] = useState<{ kind: BatchDialogKind } | null>(null);
+  const [sendOpen, setSendOpen] = useState(false);
+  const [skippedResult, setSkippedResult] = useState<BatchResult | null>(null);
+  const [skippedOpen, setSkippedOpen] = useState(false);
+  const batchSelection: BatchSelection = selection.allMatching
+    ? { kind: 'referrals', query: { ...listQuery, asOf: now.toISOString() } }
+    : { kind: 'ids', ids: [...selection.selected] };
   const summaryQuery = useReferralSummary({ ...filterQuery, asOf: now.toISOString() });
   const summary = summaryQuery.data ?? EMPTY_SUMMARY;
-
-  const referrerOptions = useReferrerSearch(referrerQuery).data ?? [];
-  const comboOptions: ComboboxOption<string>[] = referrerOptions.map((r) => ({
-    value: r.id,
-    label: `${r.firstName} ${r.lastName}`.trim(),
-    description: r.id,
-  }));
+  // Card counts come from the filter bar's query only, so picking a card never changes them (DESIGN.md 10.2).
+  const viewCards: ViewCardItem<RefView>[] = [
+    { id: 'all', label: 'All', count: summary.total, tone: 'neutral', hint: 'Matching the filters' },
+    { id: 'active', label: 'Active', count: summary.active, tone: 'accent', hint: 'Still being contacted' },
+    { id: 'overdue', label: 'Overdue', count: summary.overdue, tone: 'danger', hint: 'Past due contact' },
+    { id: 'to_call_us', label: 'To call us', count: summary.toCall, tone: STATUS_META.to_call_us.tone, hint: 'Patient to call' },
+    { id: 'booked', label: 'Booked', count: summary.booked, tone: STATUS_META.booked.tone, hint: 'Booked in Edge' },
+    { id: 'do_not_contact', label: 'Do not contact', count: summary.dnc, tone: STATUS_META.do_not_contact.tone, hint: 'Closed, do not contact' },
+  ];
 
   const columns = useMemo<ColumnDef<ReferralRow, unknown>[]>(() => {
+    const clinicCode = (id: string | null) => names.clinicList.find((c) => c.id === id)?.code ?? '';
     const nextFor = (r: ReferralRow) => (settings.data?.cadence ? nextAction(r, settings.data.cadence, now) : null);
     return [
+      {
+        id: 'select',
+        header: () => <PageSelectCheckbox label="Select all on this page" />,
+        size: 36,
+        enableSorting: false,
+        cell: ({ row }) => <RowSelectCheckbox id={row.original.id} label={`Select ${row.original.referenceNumber}`} selectable={canText(row.original)} reason={NO_PHONE_REASON} />,
+      },
       { id: 'received', header: 'Received', size: 110, meta: { sortField: 'receivedAt' }, cell: ({ row }) => <span className="tabular">{receivedDate(row.original)}</span> },
       { id: 'patient', header: 'Patient', size: 260, meta: { sortField: 'patient' }, cell: ({ row }) => <PatientCell r={row.original} /> },
       { id: 'age', header: 'Age', size: 56, meta: { sortField: 'ageGroup' }, cell: ({ row }) => <span className="tabular">{row.original.ageGroup ?? '-'}</span> },
-      { id: 'clinic', header: 'Clinic', size: 150, meta: { sortField: 'clinic' }, cell: ({ row }) => row.original.clinicName || '-' },
+      { id: 'clinic', header: 'Clinic', size: 72, meta: { sortField: 'clinic' }, cell: ({ row }) => clinicCode(row.original.preferredClinicId) || '-' },
       { id: 'ortho', header: 'Orthodontist', size: 140, meta: { sortField: 'orthodontist' }, cell: ({ row }) => row.original.orthodontistName || '-' },
       {
         id: 'referrer',
@@ -175,16 +208,15 @@ export function ReferralsWorkspace() {
         cell: ({ row }) => <ReferrerLink referrerId={row.original.referrerId} name={row.original.referrerName ?? row.original.referrerText?.name ?? ''} />,
       },
       { id: 'source', header: 'Source', size: 130, meta: { sortField: 'source' }, cell: ({ row }) => sourceLabel(row.original.source) },
-      { id: 'step', header: 'Step', size: 120, meta: { sortField: 'currentStep' }, cell: ({ row }) => stepText(row.original) },
       {
         id: 'next',
-        header: 'Next action',
-        size: 280,
+        header: 'Action',
+        size: 100,
         meta: { sortField: 'nextActionAt' },
-        cell: ({ row }) => <NextActionText next={nextFor(row.original)} closedText={row.original.closedReason ? 'Closed' : 'No action due'} />,
+        cell: ({ row }) => <NextCell next={nextFor(row.original)} closedText={row.original.closedReason ? 'Closed' : '-'} />,
       },
       { id: 'status', header: 'Status', size: 130, meta: { sortField: 'status' }, cell: ({ row }) => <StatusCell r={row.original} /> },
-      { id: 'assigned', header: 'Assigned', size: 100, meta: { sortField: 'assignedTo' }, cell: ({ row }) => names.staff(row.original.assignedTo) || '-' },
+      { id: 'assigned', header: 'Owner', size: 72, meta: { sortField: 'assignedTo' }, cell: ({ row }) => <OwnerBadge initials={row.original.ownerInitials ?? ''} name={names.staff(row.original.ownerId)} /> },
     ];
   }, [settings.data, now, names]);
 
@@ -195,7 +227,7 @@ export function ReferralsWorkspace() {
     }
     try {
       // The server builds the CSV for every matching row in the current sort order, not just this page.
-      const csv = await exportReferralsCsv({ ...filterQuery, orderBy: list.orderBy, asOf: now.toISOString() });
+      const csv = await exportReferralsCsv({ ...listQuery, orderBy: list.orderBy, asOf: now.toISOString() });
       const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -211,176 +243,101 @@ export function ReferralsWorkspace() {
     }
   };
 
-  const saveView = () => {
-    const name = (viewName ?? '').trim();
-    if (!name) return;
-    const view: SavedView = { id: `view-${Date.now().toString(36)}`, name, filters };
-    memoryViews.push(view);
-    setViews([...memoryViews]);
-    setViewName(null);
-    notifySuccess(`Saved view "${name}"`);
-  };
-
   const open = (r: ReferralRow) => navigate(`/referrals/${r.id}`);
   const closeDrawer = () => navigate('/referrals', { replace: true });
 
   const activeChips: Array<{ key: string; label: string; clear: () => void }> = [];
   if (filters.search.trim()) activeChips.push({ key: 'search', label: `Search: ${filters.search.trim()}`, clear: () => setFilters((f) => ({ ...f, search: '' })) });
-  if (filters.status) activeChips.push({ key: 'status', label: `Status: ${STATUS_META[filters.status].label}`, clear: () => setFilters((f) => ({ ...f, status: '' })) });
-  if (filters.step !== '') activeChips.push({ key: 'step', label: `Step: ${STEP_LABELS[filters.step]}`, clear: () => setFilters((f) => ({ ...f, step: '' })) });
-  if (filters.clinicId) activeChips.push({ key: 'clinic', label: `Clinic: ${names.clinic(filters.clinicId)}`, clear: () => setFilters((f) => ({ ...f, clinicId: '' })) });
-  if (filters.orthodontistId) activeChips.push({ key: 'ortho', label: `Orthodontist: ${names.ortho(filters.orthodontistId)}`, clear: () => setFilters((f) => ({ ...f, orthodontistId: '' })) });
-  if (filters.source) activeChips.push({ key: 'source', label: `Source: ${SOURCE_META[filters.source].label}`, clear: () => setFilters((f) => ({ ...f, source: '' })) });
-  if (filters.referrerId) activeChips.push({ key: 'referrer', label: `Referrer: ${filters.referrerLabel || filters.referrerId}`, clear: () => setFilters((f) => ({ ...f, referrerId: null, referrerLabel: '' })) });
-  if (filters.receivedFrom || filters.receivedTo) activeChips.push({ key: 'dates', label: `Received: ${filters.receivedFrom ?? 'start'} to ${filters.receivedTo ?? 'today'}`, clear: () => setFilters((f) => ({ ...f, receivedFrom: null, receivedTo: null })) });
-  if (filters.overdue) activeChips.push({ key: 'overdue', label: 'Overdue only', clear: () => setFilters((f) => ({ ...f, overdue: false })) });
+  const listLabel = (values: string[], label: (v: string) => string) => values.map(label).join(', ');
+  if (filters.statuses.length) activeChips.push({ key: 'status', label: `Status: ${listLabel(filters.statuses, (v) => STATUS_META[v as ReferralStatus].label)}`, clear: () => setFilters((f) => ({ ...f, statuses: [] })) });
+  if (filters.clinicIds.length) activeChips.push({ key: 'clinic', label: `Clinic: ${listLabel(filters.clinicIds, (v) => names.clinic(v))}`, clear: () => setFilters((f) => ({ ...f, clinicIds: [] })) });
+  if (filters.orthodontistIds.length) activeChips.push({ key: 'ortho', label: `Orthodontist: ${listLabel(filters.orthodontistIds, (v) => names.ortho(v))}`, clear: () => setFilters((f) => ({ ...f, orthodontistIds: [] })) });
+  if (filters.ageGroups.length) activeChips.push({ key: 'age', label: `Age: ${listLabel(filters.ageGroups, (v) => AGE_OPTIONS.find((o) => o.value === v)?.label ?? v)}`, clear: () => setFilters((f) => ({ ...f, ageGroups: [] })) });
+  if (filters.ownerId) activeChips.push({ key: 'owner', label: filters.ownerId === user?.id ? 'My queue' : `Owner: ${names.staff(filters.ownerId)}`, clear: () => setFilters((f) => ({ ...f, ownerId: null })) });
+  if (filters.sources.length) activeChips.push({ key: 'source', label: `Source: ${listLabel(filters.sources, (v) => SOURCE_META[v as ReferralSource].label)}`, clear: () => setFilters((f) => ({ ...f, sources: [] })) });
+  // The month filter sets receivedFrom and receivedTo to the first and last day of the month.
+  const month = monthOfRange(filters.receivedFrom, filters.receivedTo);
+  if (month) activeChips.push({ key: 'month', label: `Received: ${formatMonth(month)}`, clear: () => setFilters((f) => ({ ...f, receivedFrom: null, receivedTo: null })) });
+  if (filters.view !== 'all') activeChips.unshift({ key: 'view', label: VIEW_LABELS[filters.view], clear: () => setFilters((f) => ({ ...f, view: 'all' })) });
 
-  const moreCount = [filters.orthodontistId, filters.source, filters.referrerId, filters.receivedFrom, filters.receivedTo, filters.overdue ? 'x' : ''].filter(Boolean).length;
   const clinicList = names.clinicList;
   const today = clinicDay(now);
 
   /* ---------- filter controls. Each is built once and used inline on desktop and inside the phone sheet. ---------- */
 
-  const statusSelect = (
-    <Select aria-label="Status" className="h-11 md:h-9" value={filters.status} onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as '' | ReferralStatus }))}>
-      <option value="">All statuses</option>
-      {REFERRAL_STATUSES.map((s) => (
-        <option key={s} value={s}>
-          {STATUS_META[s].label}
-        </option>
-      ))}
-    </Select>
-  );
-  const stepSelect = (
-    <Select aria-label="Step" className="h-11 md:h-9" value={filters.step} onChange={(e) => setFilters((f) => ({ ...f, step: e.target.value as Filters['step'] }))}>
-      <option value="">All steps</option>
-      <option value="0">Coax #1</option>
-      <option value="1">Day 1 call</option>
-      <option value="2">Day 14 call</option>
-      <option value="3">3 month final</option>
-      <option value="4">Finished</option>
-    </Select>
-  );
-  const clinicSelect = (
-    <Select aria-label="Clinic" className="h-11 md:h-9" value={filters.clinicId} onChange={(e) => setFilters((f) => ({ ...f, clinicId: e.target.value }))}>
-      <option value="">All clinics</option>
-      {clinicList.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.name}
-        </option>
-      ))}
-    </Select>
-  );
-  const orthoSelect = (
-    <Select aria-label="Orthodontist" className="h-11 md:h-9" value={filters.orthodontistId} onChange={(e) => setFilters((f) => ({ ...f, orthodontistId: e.target.value }))}>
-      <option value="">All orthodontists</option>
-      {names.orthoList
-        .filter((o) => o.active)
-        .map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.fullName}
-          </option>
-        ))}
-    </Select>
-  );
-  const sourceSelect = (
-    <Select aria-label="Source" className="h-11 md:h-9" value={filters.source} onChange={(e) => setFilters((f) => ({ ...f, source: e.target.value as '' | ReferralSource }))}>
-      <option value="">All sources</option>
-      {REFERRAL_SOURCES.map((s) => (
-        <option key={s} value={s}>
-          {SOURCE_META[s].label}
-        </option>
-      ))}
-    </Select>
-  );
-  const referrerCombo = (
-    <Combobox<string>
-      label="Referrer"
-      value={filters.referrerId}
-      selectedLabel={filters.referrerLabel}
-      placeholder="Type two letters"
-      options={comboOptions}
-      loading={false}
-      onInputChange={setReferrerQuery}
-      onChange={(value, option) => {
-        setFilters((f) => ({ ...f, referrerId: value, referrerLabel: option?.label ?? '' }));
-        if (!value) setReferrerQuery('');
-      }}
+  const ageSelect = (
+    <MultiSelect
+      label="Age"
+      allLabel="All ages"
+      className="md:w-40"
+      options={AGE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+      values={filters.ageGroups}
+      onChange={(v) => setFilters((f) => ({ ...f, ageGroups: v as Filters['ageGroups'] }))}
     />
   );
-  const dateFilters = (
-    <div className="grid grid-cols-2 gap-3">
-      <DatePicker id="filter-from" label="Received from" value={filters.receivedFrom} max={filters.receivedTo ?? today} onChange={(v) => setFilters((f) => ({ ...f, receivedFrom: v }))} />
-      <DatePicker id="filter-to" label="Received to" value={filters.receivedTo} min={filters.receivedFrom ?? undefined} max={today} onChange={(v) => setFilters((f) => ({ ...f, receivedTo: v }))} />
-    </div>
-  );
-  const overdueCheckbox = <Checkbox id="filter-overdue" checked={filters.overdue} onCheckedChange={(v) => setFilters((f) => ({ ...f, overdue: v }))} label="Overdue only" />;
-  const viewControls = (
-    <div className="flex flex-col gap-3 border-t border-line-subtle pt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          aria-label="Saved views"
-          className="h-9 w-44"
-          value=""
-          onChange={(e) => {
-            const view = views.find((v) => v.id === e.target.value);
-            if (view) setFilters(view.filters);
-          }}
-        >
-          <option value="">Saved views</option>
-          {views.map((v) => (
-            <option key={v.id} value={v.id}>
-              {v.name}
-            </option>
-          ))}
-        </Select>
-        <Button variant="ghost" size="sm" onClick={() => setDensity((d) => (d === 'comfortable' ? 'compact' : 'comfortable'))} aria-pressed={density === 'compact'}>
-          {density === 'compact' ? 'Comfortable rows' : 'Compact rows'}
-        </Button>
+  // Status buttons with counts under the other filters. One status at a time, like the work queue's stages. All statuses clears the filter.
+  const statusCounts = summary.statuses;
+  const statusTotal = Object.values(statusCounts).reduce((n, c) => n + c, 0);
+  const statusPills = (wrap: string) => {
+    const only = filters.statuses.length === 1 ? filters.statuses[0] : null;
+    return (
+      <div role="group" aria-label="Status" className={wrap}>
+        <PillFilter label="All statuses" count={statusTotal} active={filters.statuses.length === 0} onClick={() => setFilters((f) => ({ ...f, statuses: [] }))} className={pillClass(filters.statuses.length === 0)} />
+        {REFERRAL_STATUSES.map((st) => (
+          <PillFilter key={st} label={STATUS_META[st].label} count={statusCounts[st] ?? 0} active={only === st} onClick={() => setFilters((f) => ({ ...f, statuses: [st] }))} className={pillClass(only === st)} />
+        ))}
       </div>
-      {viewName === null ? (
-        <Button variant="ghost" size="sm" icon="plus" onClick={() => setViewName('')} disabled={ACTIVE_FILTER_COUNT(filters) === 0}>
-          Save these filters as a view
-        </Button>
-      ) : (
-        <div className="flex items-center gap-2">
-          <Input aria-label="View name" className="h-9" placeholder="View name" value={viewName} onChange={(e) => setViewName(e.target.value)} />
-          <Button variant="primary" size="sm" onClick={saveView} disabled={!viewName.trim()}>
-            Save
-          </Button>
-        </div>
-      )}
-    </div>
+    );
+  };
+  const staffList = (lookups.data?.staff ?? []).filter((s) => s.active);
+  const ownerPills = (wrap: string) => <OwnerPills className={wrap} value={filters.ownerId} onChange={(id) => setFilters((f) => ({ ...f, ownerId: id }))} staff={staffList} meId={user?.id} counts={summary.owners} />;
+  const clinicSelect = (
+    <MultiSelect
+      label="Clinic"
+      allLabel="All clinics"
+      className="md:w-56"
+      options={clinicList.map((c) => ({ value: c.id, label: c.active ? c.name : `${c.name} (inactive)` }))}
+      values={filters.clinicIds}
+      onChange={(v) => setFilters((f) => ({ ...f, clinicIds: v }))}
+    />
   );
-  const statusPills = (
-    <div className="flex flex-wrap gap-2">
-      <PillFilter label="All" active={!filters.status && !filters.overdue} onClick={() => setFilters((f) => ({ ...f, status: '', overdue: false }))} />
-      <PillFilter label="To call us" icon="phone" tone="warning" active={filters.status === 'to_call_us'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'to_call_us' ? '' : 'to_call_us' }))} />
-      <PillFilter label="Booked" icon="check" active={filters.status === 'booked'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'booked' ? '' : 'booked' }))} />
-      <PillFilter label="Do not contact" icon="ban" active={filters.status === 'do_not_contact'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'do_not_contact' ? '' : 'do_not_contact' }))} />
-    </div>
+  const orthoSelect = (
+    <MultiSelect
+      label="Orthodontist"
+      allLabel="All orthodontists"
+      className="md:w-56"
+      options={names.orthoList.map((o) => ({ value: o.id, label: o.active ? o.fullName : `${o.fullName} (inactive)` }))}
+      values={filters.orthodontistIds}
+      onChange={(v) => setFilters((f) => ({ ...f, orthodontistIds: v }))}
+    />
   );
-
+  const sourceSelect = (
+    <MultiSelect
+      label="Source"
+      allLabel="All sources"
+      className="md:w-44"
+      options={REFERRAL_SOURCES.map((s) => ({ value: s, label: SOURCE_META[s].label }))}
+      values={filters.sources}
+      onChange={(v) => setFilters((f) => ({ ...f, sources: v as ReferralSource[] }))}
+    />
+  );
+  const monthSelect = (
+    <MonthPicker
+      label="Month"
+      value={month}
+      max={today.slice(0, 7)}
+      onChange={(m) => setFilters((f) => ({ ...f, receivedFrom: m ? monthRange(m).from : null, receivedTo: m ? monthRange(m).to : null }))}
+    />
+  );
   // Phone Filter sheet groups. Search is not a group: it stays visible above the toolbar.
   const filterGroups: FilterGroup[] = [
-    { id: 'status', label: 'Status', activeCount: filters.status ? 1 : 0, content: <div className="flex flex-col gap-3">{statusPills}{statusSelect}</div> },
-    { id: 'step', label: 'Step', activeCount: filters.step !== '' ? 1 : 0, content: stepSelect },
-    { id: 'clinic', label: 'Clinic', activeCount: filters.clinicId ? 1 : 0, content: clinicSelect },
-    { id: 'ortho', label: 'Orthodontist', activeCount: filters.orthodontistId ? 1 : 0, content: orthoSelect },
-    { id: 'source', label: 'Source', activeCount: filters.source ? 1 : 0, content: sourceSelect },
-    { id: 'referrer', label: 'Referrer', activeCount: filters.referrerId ? 1 : 0, content: referrerCombo },
-    { id: 'received', label: 'Received date', activeCount: filters.receivedFrom || filters.receivedTo ? 1 : 0, content: dateFilters },
-    {
-      id: 'other',
-      label: 'Other',
-      activeCount: filters.overdue ? 1 : 0,
-      content: (
-        <div className="flex flex-col gap-4">
-          {overdueCheckbox}
-          {viewControls}
-        </div>
-      ),
-    },
+    { id: 'status', label: 'Status', activeCount: filters.statuses.length ? 1 : 0, content: statusPills('flex flex-wrap gap-2') },
+    { id: 'age', label: 'Age', activeCount: filters.ageGroups.length ? 1 : 0, content: ageSelect },
+    { id: 'owner', label: 'Owner', activeCount: filters.ownerId ? 1 : 0, content: ownerPills('flex flex-wrap gap-2') },
+    { id: 'clinic', label: 'Clinic', activeCount: filters.clinicIds.length ? 1 : 0, content: clinicSelect },
+    { id: 'ortho', label: 'Orthodontist', activeCount: filters.orthodontistIds.length ? 1 : 0, content: orthoSelect },
+    { id: 'source', label: 'Source', activeCount: filters.sources.length ? 1 : 0, content: sourceSelect },
+    { id: 'month', label: 'Month', activeCount: month ? 1 : 0, content: monthSelect },
   ];
   const mobileChips: ActiveFilterChip[] = activeChips.filter((c) => c.key !== 'search').map((c) => ({ id: c.key, label: c.label, onRemove: c.clear }));
 
@@ -397,59 +354,44 @@ export function ReferralsWorkspace() {
           }
         />
 
-        <section aria-label="Summary" className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <KpiCard label="Total" count={summary.total} tone="neutral" active={!filters.status && !filters.overdue} hint="In this view" onClick={() => setFilters((f) => ({ ...f, status: '', overdue: false }))} />
-          <KpiCard label="Active" count={summary.active} tone="accent" hint="Still being contacted" active={false} onClick={() => setFilters((f) => ({ ...f, status: '', overdue: false }))} />
-          <KpiCard label="Booked" count={summary.booked} tone="success" hint="Booked in Edge" active={filters.status === 'booked'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'booked' ? '' : 'booked' }))} />
-          <KpiCard label="To call us" count={summary.toCall} tone="warning" hint="Patient to call the clinic" active={filters.status === 'to_call_us'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'to_call_us' ? '' : 'to_call_us' }))} />
-        </section>
+        <ViewCards label="Referral views" items={viewCards} value={filters.view} onChange={(v) => setFilters((f) => ({ ...f, view: v }))} />
 
         <div className="flex flex-col gap-3 rounded-panel border border-line bg-surface p-3 shadow-card">
           <div className="flex flex-wrap items-end gap-3">
-            <Field label="Search" className="w-full md:w-auto">
+            <Field label="Search" className="w-full md:min-w-64 md:flex-1">
               <div className="relative">
                 <ICONS.search size={16} strokeWidth={1.5} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-subtle" />
                 <Input
                   ref={searchRef}
                   type="search"
                   placeholder="Name, reference, phone or referrer"
-                  className="h-11 w-full pl-9 md:h-9 md:w-72"
+                  className="h-11 w-full pl-9 md:h-9"
                   value={filters.search}
                   onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
                 />
               </div>
             </Field>
             <div className="hidden md:block">
-              <Field label="Status">{statusSelect}</Field>
+              <Field label="Month">{monthSelect}</Field>
             </div>
             <div className="hidden md:block">
-              <Field label="Step">{stepSelect}</Field>
+              <Field label="Age">{ageSelect}</Field>
             </div>
             <div className="hidden md:block">
               <Field label="Clinic">{clinicSelect}</Field>
             </div>
             <div className="hidden md:block">
-              <Popover
-                open={moreOpen}
-                onOpenChange={setMoreOpen}
-                align="end"
-                className="w-[22rem] p-4"
-                trigger={
-                  <Button variant="secondary" icon="settings" className="md:h-9" aria-expanded={moreOpen}>
-                    More filters{moreCount > 0 ? ` (${moreCount})` : ''}
-                  </Button>
-                }
-              >
-                <div className="flex flex-col gap-4">
-                  <Field label="Orthodontist">{orthoSelect}</Field>
-                  <Field label="Source">{sourceSelect}</Field>
-                  {referrerCombo}
-                  {dateFilters}
-                  {overdueCheckbox}
-                  {viewControls}
-                </div>
-              </Popover>
+              <Field label="Orthodontist">{orthoSelect}</Field>
             </div>
+            <div className="hidden md:block">
+              <Field label="Source">{sourceSelect}</Field>
+            </div>
+          </div>
+
+          {/* Desktop: inline buttons. Phone: these live in the Filter sheet. */}
+          <div className="hidden border-t border-line-subtle pt-3 md:flex md:flex-row md:items-center md:justify-between">
+            {statusPills('flex flex-wrap gap-2')}
+            {ownerPills('flex flex-wrap justify-end gap-2')}
           </div>
 
           {activeChips.length > 0 ? (
@@ -484,21 +426,25 @@ export function ReferralsWorkspace() {
           onSortingChange={list.setSorting}
         />
 
-        <div role="group" aria-label="Quick filters" className="hidden gap-2 md:flex md:flex-wrap">
-          <PillFilter label="All" active={!filters.status && !filters.overdue} onClick={() => setFilters((f) => ({ ...f, status: '', overdue: false }))} />
-          <PillFilter label="Overdue" count={summary.overdue} icon="alert" tone="danger" active={filters.overdue} onClick={() => setFilters((f) => ({ ...f, overdue: !f.overdue }))} />
-          <PillFilter label="To call us" icon="phone" tone="warning" active={filters.status === 'to_call_us'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'to_call_us' ? '' : 'to_call_us' }))} />
-          <PillFilter label="Booked" icon="check" active={filters.status === 'booked'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'booked' ? '' : 'booked' }))} />
-          <PillFilter label="Do not contact" icon="ban" active={filters.status === 'do_not_contact'} onClick={() => setFilters((f) => ({ ...f, status: f.status === 'do_not_contact' ? '' : 'do_not_contact' }))} />
-        </div>
-
+        <SelectionProvider value={selection}>
+        {selection.count > 0 ? (
+          <BatchBar api={selection} pageSize={list.limit} maxRows={BATCH_MAX_ROWS}>
+            <Button variant="primary" icon="send" onClick={() => setSendOpen(true)}>
+              Send messages
+            </Button>
+            <Button variant="secondary" icon="phone" onClick={() => setBatch({ kind: 'log_outcome' })}>
+              Log outcome
+            </Button>
+            <BatchMoreMenu onPick={(kind) => setBatch({ kind })} />
+          </BatchBar>
+        ) : null}
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-card">
           <DataTable<ReferralRow>
             caption="Referrals"
             data={rows}
             columns={columns}
             getRowId={(r) => r.id}
-            density={density}
+            rowClassName={(r) => statusRowClass(r.status)}
             selectedId={openId ?? null}
             loading={rowsQuery.isPending}
             sorting={list.sorting}
@@ -509,7 +455,9 @@ export function ReferralsWorkspace() {
             renderCard={(r) => {
               const next = settings.data?.cadence ? nextAction(r, settings.data.cadence, now) : null;
               return (
-                <div className="flex min-w-0 flex-col gap-2 p-4">
+                <div className="flex items-start gap-2">
+                <RowSelectCheckbox id={r.id} label={`Select ${r.referenceNumber}`} selectable={canText(r)} reason={NO_PHONE_REASON} />
+                <div className="flex min-w-0 flex-1 flex-col gap-2 p-4">
                   <div className="flex items-start justify-between gap-2">
                     <PatientCell r={r} />
                     <StatusBadge status={r.status} />
@@ -518,6 +466,7 @@ export function ReferralsWorkspace() {
                   <p className="text-sm text-ink-muted">
                     {r.clinicName || 'No clinic'} · {sourceLabel(r.source)}
                   </p>
+                </div>
                 </div>
               );
             }}
@@ -530,7 +479,7 @@ export function ReferralsWorkspace() {
                 <EmptyState
                   icon="referrals"
                   title="No referrals match these filters"
-                  description="Change or clear a filter. Saved views keep a set of filters for the session."
+                  description="Change or clear a filter."
                   action={
                     ACTIVE_FILTER_COUNT(filters) > 0 ? (
                       <Button variant="secondary" onClick={() => setFilters(EMPTY_FILTERS)}>
@@ -548,9 +497,36 @@ export function ReferralsWorkspace() {
             className="min-h-0"
           />
         </div>
+        </SelectionProvider>
       </div>
 
-      {openId ? <ReferralDrawer id={openId} onClose={closeDrawer} /> : null}
+      <ReferralDrawer id={openId} onClose={closeDrawer} />
+      {sendOpen ? (
+        <SendMessagesDialog
+          selection={batchSelection}
+          onClose={() => {
+            setSendOpen(false);
+            selection.clear();
+          }}
+        />
+      ) : null}
+      {batch ? (
+        <BatchDialog
+          kind={batch.kind}
+          selection={batchSelection}
+          count={selection.count}
+          open
+          onOpenChange={(o) => !o && setBatch(null)}
+          onDone={(result, kind) => {
+            selection.clear();
+            notifyBatchResult(kind, result, () => {
+              setSkippedResult(result);
+              setSkippedOpen(true);
+            });
+          }}
+        />
+      ) : null}
+      <SkippedDialog result={skippedResult} open={skippedOpen} onOpenChange={setSkippedOpen} />
     </div>
   );
 }

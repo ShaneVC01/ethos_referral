@@ -4,13 +4,30 @@
  * 70 for UCS-2 (67 per segment when joined). Extension characters count as two.
  */
 
+/** Field groups in the order the editor shows them. Each has its own colour and border so its fields read as buttons and as a set. */
+export const FIELD_GROUPS = [
+  { key: 'patient', label: 'Patient', chip: 'border-info bg-info-bg text-info' },
+  { key: 'clinic', label: 'Clinic', chip: 'border-ok bg-ok-bg text-ok' },
+  { key: 'ortho', label: 'Orthodontist', chip: 'border-warn bg-warn-bg text-warn-fg' },
+  { key: 'referrer', label: 'Referrer', chip: 'border-brown bg-brown-bg text-brown-fg' },
+  { key: 'user', label: 'User and reference', chip: 'border-accent bg-accent-subtle text-accent' },
+] as const;
+export type FieldGroup = (typeof FIELD_GROUPS)[number]['key'];
+
 export const MERGE_FIELDS = [
-  { token: 'patientFirstName', label: 'Patient first name', sample: 'Ava' },
-  { token: 'clinicName', label: 'Clinic name', sample: 'Sample clinic' },
-  { token: 'clinicPhone', label: 'Clinic phone', sample: '07 0000 0000' },
-  { token: 'orthoName', label: 'Orthodontist', sample: 'Dr Sample' },
-  { token: 'referrerName', label: 'Referrer name', sample: 'Dr Referrer' },
-  { token: 'reference', label: 'Reference', sample: 'REF-2026-000123' },
+  { token: 'patientFirstName', label: 'Patient first name', sample: 'Ava', group: 'patient' },
+  { token: 'patientLastName', label: 'Patient last name', sample: 'Smith', group: 'patient' },
+  { token: 'clinicName', label: 'Clinic name', sample: 'Sample clinic', group: 'clinic' },
+  { token: 'clinicPhone', label: 'Clinic phone', sample: '07 0000 0000', group: 'clinic' },
+  { token: 'orthoTitle', label: 'Orthodontist title', sample: 'Dr', group: 'ortho' },
+  { token: 'orthoName', label: 'Orthodontist name', sample: 'Anna Chang', group: 'ortho' },
+  { token: 'orthoLastName', label: 'Orthodontist last name', sample: 'Chang', group: 'ortho' },
+  { token: 'referrerTitle', label: 'Referrer title', sample: 'Dr', group: 'referrer' },
+  { token: 'referrerName', label: 'Referrer name', sample: 'Dr Referrer', group: 'referrer' },
+  { token: 'referrerLastName', label: 'Referrer last name', sample: 'Referrer', group: 'referrer' },
+  { token: 'userFirstName', label: 'Your first name', sample: 'Shane', group: 'user' },
+  { token: 'reference', label: 'Reference', sample: 'REF-2026-000123', group: 'user' },
+  { token: 'referralMonth', label: 'Referral month', sample: 'March', group: 'user' },
 ] as const;
 
 const ALLOWED = new Set<string>(MERGE_FIELDS.map((f) => f.token));

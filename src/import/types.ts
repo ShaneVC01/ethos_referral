@@ -1,5 +1,5 @@
 /**
- * Types shared by the tracker parser, the Referrer Master parser, the seed script and the Import screen.
+ * Types shared by the tracker parser, the Referrer Master parser and the Import screen.
  * The parser never touches SheetJS. Callers read the workbook and pass plain rows in.
  */
 import type {
@@ -116,3 +116,31 @@ export interface TrackerParseResult {
 }
 
 export type { ReferralStatus };
+
+/**
+ * An Other source (Website, Family Member, Staff ...) or a Patient referrer (a previous patient who referred someone) from the
+ * Referrer Master workbook. They have no Referrer ID, so the Edge name ("Family Member (Other)") is the key.
+ */
+export interface MasterSource {
+  edgeName: string;
+  kind: 'source' | 'patient';
+  firstName: string;
+  lastName: string;
+  segment: string;
+  fyReferrals: number;
+  totalReferrals: number;
+  totalStarted: number;
+  lastReferralAt: string | null;
+  primaryClinicId: string | null;
+}
+
+/** Edge referral history for a source or patient referrer. Only the Edge patient reference is kept, never a name. */
+export interface MasterSourceHistory {
+  edgeName: string;
+  receivedOn: string;
+  edgePatientRef: string | null;
+  clinicId: string | null;
+  orthodontistId: string | null;
+  booked: boolean;
+  notes: string | null;
+}

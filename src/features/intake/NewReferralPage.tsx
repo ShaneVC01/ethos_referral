@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/app/auth';
 import { Button, IconButton } from '@/components/ui/button';
@@ -8,10 +8,10 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Panel } from '@/components/ui/surfaces';
 import { Badge } from '@/components/ui/badges';
 import { toast, notifyError } from '@/components/ui/toast';
-import { useAddAttachment, useCreateBooked, useCreateNotification, useCreateReferral, useDemoNow, useLookups, useSendSms, useSmsTemplates, useStaff } from '@/data/hooks';
+import { useAddAttachment, useCreateBooked, useCreateNotification, useCreateReferral, useNow, useLookups, useSmsTemplates, useStaff } from '@/data/hooks';
 import { AGE_GROUP_LABELS, deriveAgeGroup, formatAuMobile, type AgeGroup } from '@/domain';
 import { maskPhoneInput } from '@/public/format';
-import { NEAREST_CLINIC, NEXT_AVAILABLE_ORTHO } from '@/public/bridge';
+import { NEAREST_CLINIC, NEXT_AVAILABLE_ORTHO } from '@/public/contract';
 import { ACCEPTED_TYPES_LABEL_STAFF, ALLOWED_MIME, MAX_FILE_BYTES, MAX_STAGED_FILES } from './intakeFiles';
 import {
   clinicDay,
@@ -20,7 +20,6 @@ import {
   FLAG_OPTIONS,
   listAnd,
   missingInfoItems,
-  normaliseDraft,
   renderCoax,
   SOURCE_OPTIONS,
   TEMPLATE_OPTIONS,
@@ -30,8 +29,6 @@ import {
 } from './intakeModel';
 import { DuplicateWarning } from './DuplicateWarning';
 import { ReferrerPicker } from './ReferrerPicker';
-
-const DRAFT_KEY = 'ethos.referrals.intakeDraft.v1';
 
 const FIELD_IDS: Record<string, string> = {
   source: 'intake-source',
@@ -56,55 +53,36 @@ interface StagedFile {
   name: string;
   sizeBytes: number;
   mimeType: string;
-}
-
-function loadDraft(): IntakeState | null {
-  try {
-    const raw = localStorage.getItem(DRAFT_KEY);
-    return raw ? normaliseDraft(JSON.parse(raw) as Partial<IntakeState>, clinicDay(new Date())) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveDraft(state: IntakeState | null): void {
-  try {
-    if (state) localStorage.setItem(DRAFT_KEY, JSON.stringify(state));
-    else localStorage.removeItem(DRAFT_KEY);
-  } catch {
-    // Blocked storage: the form still works without a draft.
-  }
+  /** The file itself, kept so Supabase can upload it when the referral is saved. */
+  file: File;
 }
 
 /**
  * New referral (manual intake). Source, dates, patient, preferences, referrer and flags, with a live
- * duplicate check. Saving creates the referral, attaches the files and queues Coax #1 when there is a mobile.
+ * duplicate check. Saving creates the referral, attaches the files and queues the first SMS when there is a mobile.
  * The Coax text is shown before saving, so the agent sees exactly what will be sent and to whom.
  */
 export function NewReferralPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const demoNow = useDemoNow();
-  const today = clinicDay(demoNow);
+  const now = useNow();
+  const today = clinicDay(now);
   const lookups = useLookups();
   const staff = useStaff();
   const templates = useSmsTemplates();
   const createReferral = useCreateReferral();
   const addAttachment = useAddAttachment();
-  const sendSms = useSendSms();
   const createBooked = useCreateBooked();
   const createNotice = useCreateNotification();
 
   const presetReferrerId = params.get('referrer');
 
+  // Nothing typed here is kept in the browser: patient details are held in memory until the referral is saved.
   const [state, setState] = useState<IntakeState>(() => {
-    const draft = loadDraft();
-    if (draft && !presetReferrerId) return draft;
     const base = emptyIntake(today);
     return presetReferrerId ? { ...base, referrer: { ...base.referrer, referrerId: presetReferrerId } } : base;
   });
-  const [restoredDraft, setRestoredDraft] = useState(() => !presetReferrerId && loadDraft() !== null);
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -116,12 +94,6 @@ export function NewReferralPage() {
   const errorFor = (key: string) => (touched[key] || attempted ? errors[key] : undefined);
   const touch = (key: string) => setTouched((t) => ({ ...t, [key]: true }));
   const update = (fn: (s: IntakeState) => IntakeState) => setState((s) => fn(s));
-
-  // Autosave. A blank form clears the draft, so a saved referral never leaves one behind.
-  const blank = JSON.stringify(emptyIntake(today));
-  useEffect(() => {
-    saveDraft(JSON.stringify(state) === blank ? null : state);
-  }, [state, blank]);
 
   const activeClinics = (lookups.data?.clinics ?? []).filter((c) => c.active);
   const activeOrthos = (lookups.data?.orthodontists ?? []).filter((o) => o.active).sort((a, b) => a.fullName.localeCompare(b.fullName));
@@ -153,10 +125,10 @@ export function NewReferralPage() {
         continue;
       }
       if (file.size > MAX_FILE_BYTES) {
-        setFileNotice(`${file.name} is larger than 2 MB and was not added.`);
+        setFileNotice(`${file.name} is larger than 50 MB and was not added.`);
         continue;
       }
-      accepted.push({ id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`, name: file.name, sizeBytes: file.size, mimeType: file.type });
+      accepted.push({ id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`, name: file.name, sizeBytes: file.size, mimeType: file.type, file });
     }
     setFiles((f) => [...f, ...accepted]);
   }
@@ -167,8 +139,6 @@ export function NewReferralPage() {
     setFileNotice(null);
     setTouched({});
     setAttempted(false);
-    setRestoredDraft(false);
-    saveDraft(null);
   }
 
   async function save() {
@@ -185,7 +155,7 @@ export function NewReferralPage() {
       const booked = state.booking.enabled;
       const referral = booked
         ? await createBooked.mutateAsync({
-            input: toNewReferral(state, demoNow),
+            input: toNewReferral(state, now),
             booking: {
               edgePatientId: state.booking.edgePatientId.trim(),
               appointmentDate: state.booking.appointmentDate ?? today,
@@ -195,41 +165,38 @@ export function NewReferralPage() {
             },
             actorId: user.id,
           })
-        : await createReferral.mutateAsync({ input: toNewReferral(state, demoNow), actorId: user.id });
+        : await createReferral.mutateAsync({ input: toNewReferral(state, now), actorId: user.id });
 
+      // The referral is saved from here on. Nothing below may throw out of save(), or the form would stay filled and a
+      // second Save would create the referral again. Problems are collected and shown in the confirmation instead.
+      const problems: string[] = [];
+      const notAttached: string[] = [];
       for (const f of files) {
-        await addAttachment.mutateAsync({
-          referralId: referral.id,
-          file: { fileName: f.name, sizeBytes: f.sizeBytes, mimeType: f.mimeType, storagePath: `intake/${referral.id}/${f.name}` },
-          actorId: user.id,
-        });
-      }
-
-      let coaxNote = booked ? 'Saved as booked. No Coax text is sent.' : 'No mobile number, so Coax #1 is not queued. Add the number to send it.';
-      if (!booked && referral.phone && template) {
-        const rendered = renderCoax(template, {
-          firstName: referral.patientFirstName,
-          clinic: clinicForText(lookups.data, referral.preferredClinicId, referral.preferredClinicIsNearest),
-          reference: referral.referenceNumber,
-        });
-        if (rendered.open.length === 0) {
-          const sent = await sendSms.mutateAsync({
-            input: { referralId: referral.id, toPhone: referral.phone, body: rendered.body, templateKey: template.key, step: 0 },
+        try {
+          await addAttachment.mutateAsync({
+            referralId: referral.id,
+            file: { fileName: f.name, sizeBytes: f.sizeBytes, mimeType: f.mimeType, storagePath: `intake/${referral.id}/${f.name}`, file: f.file },
             actorId: user.id,
           });
-          coaxNote =
-            sent.status === 'failed'
-              ? `Coax #1 failed: ${sent.error ?? 'unknown error'}. Fix the number in Inbox.`
-              : `Coax #1 queued to ${formatAuMobile(referral.phone)}.`;
+        } catch {
+          notAttached.push(f.name);
         }
       }
+      if (notAttached.length) problems.push(`Not attached: ${listAnd(notAttached)}. Add them from the referral.`);
+
+      // Coax #1 is sent from Today, not here.
+      let coaxNote = booked ? 'Saved as booked. No Coax text is sent.' : 'The SMS is due now. Send it from Today.';
 
       // Missing information: a notice to the referrer asking for what is missing. Not for online or booked referrals.
       const missing = booked ? [] : missingInfoItems(state);
       if (missing.length) {
         if (referral.referrerId) {
-          await createNotice.mutateAsync({ input: { referralId: referral.id, kind: 'missing_info', missingItems: missing }, actorId: user.id });
-          coaxNote = `${coaxNote} Notice to the referrer asks for ${listAnd(missing)}.`;
+          try {
+            await createNotice.mutateAsync({ input: { referralId: referral.id, kind: 'missing_info', missingItems: missing }, actorId: user.id });
+            coaxNote = `${coaxNote} Notice to the referrer asks for ${listAnd(missing)}.`;
+          } catch {
+            problems.push('The notice to the referrer was not created. Create it from the referral.');
+          }
         } else {
           coaxNote = `${coaxNote} No referrer from the master list, so no notice was created.`;
         }
@@ -237,7 +204,7 @@ export function NewReferralPage() {
 
       reset();
       toast.success(booked ? `Referral ${referral.referenceNumber} saved as booked` : `Referral ${referral.referenceNumber} saved`, {
-        description: coaxNote,
+        description: [coaxNote, ...problems].join(' '),
         action: { label: 'Open referral', onClick: () => navigate(`/referrals/${referral.id}`) },
       });
     } catch (err) {
@@ -256,22 +223,8 @@ export function NewReferralPage() {
     <>
       <PageHeader
         title="New referral"
-        description="Enter a referral received by phone, email or scan. Saving queues Coax #1 to the patient."
-        actions={
-          <Button variant="ghost" icon="trash" onClick={reset} disabled={saving}>
-            Clear form
-          </Button>
-        }
+        description="Enter a referral received by phone, email or scan. The first SMS is sent from Today."
       />
-
-      {restoredDraft ? (
-        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-panel border border-line bg-surface px-4 py-3 text-base">
-          <span className="text-ink">Draft restored from this device. It is kept until you save or clear the form.</span>
-          <Button variant="secondary" size="sm" onClick={reset}>
-            Discard draft
-          </Button>
-        </div>
-      ) : null}
 
       <form
         noValidate
@@ -434,7 +387,7 @@ export function NewReferralPage() {
                   onChange={(v) => update((s) => ({ ...s, patient: { ...s.patient, dob: v } }))}
                 />
                 <Field
-                  label="Age group"
+                  label="Age"
                   hint={state.patient.dob ? `Calculated as ${derived ? AGE_GROUP_LABELS[derived] : 'not set'}. Override only if the clinic says so.` : 'Enter a date of birth to calculate it.'}
                   id="intake-ageGroup"
                 >
@@ -451,7 +404,7 @@ export function NewReferralPage() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Mobile or phone" hint="Coax #1 goes to this number." error={errorFor('patient.phone')} id="intake-phone">
+                <Field label="Mobile or phone" hint="The first SMS goes to this number." error={errorFor('patient.phone')} id="intake-phone">
                   <Input
                     inputMode="tel"
                     autoComplete="off"
@@ -583,7 +536,7 @@ export function NewReferralPage() {
         </div>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <Panel title="Text to send" description={state.booking.enabled ? 'Not sent. The consult is already booked.' : 'Coax #1 goes out when you save.'}>
+          <Panel title="Text to send" description={state.booking.enabled ? 'Not sent. The consult is already booked.' : 'The SMS is sent from Today after you save.'}>
             {state.booking.enabled ? null : (
             <div className="flex flex-col gap-3">
               <p className="text-sm text-ink-muted">
@@ -611,9 +564,9 @@ export function NewReferralPage() {
             )}
           </Panel>
 
-          <Panel title="Attachments" description="X-rays, OPG or referral letter. 2 MB each.">
+          <Panel title="Attachments" description="X-rays, OPG or referral letter. 50 MB each.">
             <div className="flex flex-col gap-3">
-              <Field label="Add files" id="intake-files" hint="PDF, JPEG or PNG. Prototype keeps the file name and size with the referral.">
+              <Field label="Add files" id="intake-files" hint="PDF, JPEG or PNG, up to 50 MB each.">
                 <Input
                   type="file"
                   accept="application/pdf,image/jpeg,image/png"
@@ -668,11 +621,16 @@ export function NewReferralPage() {
             </div>
           </Panel>
 
-          <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
-            <Button type="submit" size="lg" loading={saving} icon="send" className="w-full">
+          <p className="text-sm text-ink-muted">Ctrl+Enter also saves. Duplicates do not block a save.</p>
+          {/* Pinned to the bottom right of the screen, so it is in reach however far the form is scrolled. Clear form on the left, Save on the right. */}
+          <div className="h-16" aria-hidden="true" />
+          <div className="fixed bottom-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom)+0.75rem)] right-3 z-40 flex items-center gap-3 rounded-panel border border-line bg-surface px-3 py-2.5 shadow-[var(--shadow-overlay)] md:bottom-6 md:right-6">
+            <Button variant="secondary" icon="trash" onClick={reset} disabled={saving}>
+              Clear form
+            </Button>
+            <Button type="submit" loading={saving} icon="send">
               {state.booking.enabled ? 'Save as booked' : 'Save referral'}
             </Button>
-            <p className="text-sm text-ink-muted">Ctrl+Enter also saves. Duplicates do not block a save.</p>
           </div>
         </div>
       </form>

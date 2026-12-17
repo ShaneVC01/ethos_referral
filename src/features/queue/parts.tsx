@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { type NextAction, type Referral, STATUS_META, formatDue, formatAuDate } from '@/domain';
+import { type NextAction, type Referral, STATUS_META, formatDue, formatDate } from '@/domain';
 import { cn } from '@/lib/utils';
 import { StatusBadge } from '@/components/ui/badges';
 import { PatientIdentity } from '@/components/ui/patient-identity';
 import { ICONS } from '@/components/ui/icons';
-import { clinicDay } from './queue-model';
+import { STAGE_NAMES, clinicDay, shortDate } from './queue-model';
 
 /** Next action in plain words, with overdue shown as icon and text, never colour alone. */
 export function NextActionText({ next, closedText = 'No action due' }: { next: NextAction | null; closedText?: string }) {
@@ -14,6 +14,17 @@ export function NextActionText({ next, closedText = 'No action due' }: { next: N
       {next.overdue ? <ICONS.alert size={16} strokeWidth={1.5} aria-hidden="true" className="mt-0.5 shrink-0" /> : null}
       <span className="min-w-0">{next.label}</span>
     </span>
+  );
+}
+
+/** Compact Next column: the step name and its due date, in red when the step is late. Same look as the work queue. */
+export function NextCell({ next, closedText = 'No action due' }: { next: NextAction | null; closedText?: string }) {
+  if (!next) return <span className="text-ink-muted">{closedText}</span>;
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span className={cn('truncate font-medium', next.overdue ? 'text-danger' : 'text-ink')}>{STAGE_NAMES[next.step]}</span>
+      <span className={cn('tabular text-sm', next.overdue ? 'text-danger' : 'text-ink-muted')}>{shortDate(next.dueAt)}</span>
+    </div>
   );
 }
 
@@ -34,15 +45,18 @@ export function PatientCell({ r, possibleDuplicate = false }: { r: Referral; pos
   );
 }
 
-export function StatusCell({ r }: { r: Referral }) {
-  return <StatusBadge status={r.status} />;
+/** The owner's initials in a circle. Blank (or emptyText) when the referral has no owner. */
+export function OwnerBadge({ initials, name, emptyText = '' }: { initials: string; name: string; emptyText?: string }) {
+  if (!initials) return emptyText ? <span className="text-ink-muted">{emptyText}</span> : null;
+  return (
+    <span title={name} aria-label={`Owner ${name}`} className="flex size-8 items-center justify-center rounded-pill bg-panel text-sm font-semibold text-ink">
+      {initials}
+    </span>
+  );
 }
 
-/** Cadence step label used in lists, for example "Day 1 of 3 months" as plain text. */
-export function stepText(r: Referral): string {
-  if (r.closedReason) return 'Closed';
-  const names = ['Coax #1', 'Day 1 call', 'Day 14 call', '3 month final', 'Finished'];
-  return names[r.currentStep] ?? 'Finished';
+export function StatusCell({ r }: { r: Referral }) {
+  return <StatusBadge status={r.status} />;
 }
 
 export function dueText(r: Referral): string {
@@ -50,7 +64,7 @@ export function dueText(r: Referral): string {
 }
 
 export function receivedText(r: Referral): string {
-  return formatAuDate(clinicDay(r.receivedAt));
+  return formatDate(clinicDay(r.receivedAt));
 }
 
 /** Plain-language status for the header and for screen readers. */

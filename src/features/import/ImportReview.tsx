@@ -263,9 +263,21 @@ export function TrackerReview({
   );
 }
 
-/* ---------- referrer master preview (commit is out of band in the prototype) ---------- */
+/* ---------- referrer master preview ---------- */
 
-export function MasterReview({ summary, existingIds, onDiscard }: { summary: MasterSummary; existingIds: Set<string> | null; onDiscard: () => void }) {
+export function MasterReview({
+  summary,
+  existingIds,
+  committing,
+  onCommit,
+  onDiscard,
+}: {
+  summary: MasterSummary;
+  existingIds: Set<string> | null;
+  committing: boolean;
+  onCommit: () => void;
+  onDiscard: () => void;
+}) {
   const isNew = existingIds ? summary.referrers.filter((r) => !existingIds.has(r.id)).length : null;
   const updated = existingIds ? summary.referrers.length - (isNew ?? 0) : null;
   return (
@@ -277,7 +289,7 @@ export function MasterReview({ summary, existingIds, onDiscard }: { summary: Mas
               ['Referrers', summary.referrers.length],
               ['New', isNew],
               ['Updated', updated],
-              ['Practices', summary.practiceCount],
+              ['Practices', summary.practices.length],
             ] as const
           ).map(([label, n]) => (
             <div key={label} className="bg-[var(--color-panel)] p-3">
@@ -287,9 +299,20 @@ export function MasterReview({ summary, existingIds, onDiscard }: { summary: Mas
           ))}
         </dl>
         <ul className="mt-3 space-y-1 text-sm text-[var(--color-ink-muted)]">
-          <li>Referral history rows: {count(summary.historyCount)}. Patient names are never stored.</li>
+          <li>
+            Other sources: {count(summary.sources.filter((s) => s.kind === 'source').length)} (Website, Family Member, Staff and so on). Patient referrers: {count(summary.sources.filter((s) => s.kind === 'patient').length)}, previous patients who referred someone, held by name as referrers of the type Patient referrer. They sit in the same list as the professionals.
+          </li>
+          <li>
+            Referral history rows: {count(summary.history.length + summary.sourceHistory.length)} ({count(summary.sourceHistory.length)} for other sources and patient referrers). The patients who were referred are never stored, only their Edge reference.
+          </li>
           <li>Skipped: {count(summary.skippedReferrers)} referrers without a valid Referrer ID, and {count(summary.historyWithoutReferrer)} history rows without one.</li>
-          <li>Other Sources and Patient Referrers are not imported. The data model does not hold them yet.</li>
+          <li>
+            Practices: each referrer is joined to the practice on their Current Practice name, so a practice is never added twice. {count(summary.unlinkedPractice)} referrers have no practice, or one that is not on the Practices tab, and stay unlinked.
+          </li>
+          <li>
+            Loading it again later with a newer file updates what is held. Names and phone numbers already held are kept, and a referrer you switched off stays off.
+          </li>
+          <li>After the load, referrals that have a typed referrer name are linked to the matching referrer. Only an exact last and first name is linked.</li>
         </ul>
       </Panel>
       <Panel title="Codes to review" padded={false}>
@@ -303,10 +326,17 @@ export function MasterReview({ summary, existingIds, onDiscard }: { summary: Mas
         </ul>
       </Panel>
       <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-line)] bg-[var(--color-panel)] p-4">
-        <p className="text-sm text-[var(--color-ink-muted)]">Committing the Referrer Master is not available in this prototype. Load it with npm run seed, or when the Supabase adapter lands.</p>
-        <Button variant="ghost" onClick={onDiscard}>
-          Discard
-        </Button>
+        <p className="text-sm text-[var(--color-ink-muted)]">
+          Nothing is saved until you load it.
+        </p>
+        <div className="flex gap-2">
+          <Button variant="ghost" disabled={committing} onClick={onDiscard}>
+            Discard
+          </Button>
+          <Button variant="primary" icon="upload" loading={committing} disabled={summary.referrers.length === 0} onClick={onCommit}>
+            Load Referrer Master
+          </Button>
+        </div>
       </div>
     </>
   );

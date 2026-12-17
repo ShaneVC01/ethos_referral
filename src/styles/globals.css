@@ -31,6 +31,9 @@
   --color-warn-bg: var(--color-warn-bg);
   --color-danger: var(--color-danger);
   --color-danger-bg: var(--color-danger-bg);
+  --color-brown: var(--color-brown);
+  --color-brown-fg: var(--color-brown-fg);
+  --color-brown-bg: var(--color-brown-bg);
   --color-info: var(--color-info);
   --color-info-bg: var(--color-info-bg);
   --color-neutral: var(--color-neutral);
@@ -109,4 +112,80 @@
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
   }
+  /* Scrollable strip with no visible scrollbar. Scroll still works by touch, trackpad and keyboard. */
+  .scrollbar-none {
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Sheet motion (components/ui/overlays.tsx). Radix keeps the sheet mounted until its animation ends,
+   so the exit animation runs. The global reduced-motion rule shortens these to 0.01ms. */
+@keyframes sheet-slide-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes sheet-slide-out-right {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes sheet-slide-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes sheet-slide-out-bottom {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sheet-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.sheet-scrim[data-state='open'] {
+  animation: sheet-fade-in var(--duration-base) var(--ease-out);
+}
+.sheet-scrim[data-state='closed'] {
+  animation: sheet-fade-out var(--duration-fast) var(--ease-out) forwards;
+}
+.sheet-side[data-state='open'] {
+  animation: sheet-slide-in-right var(--duration-base) var(--ease-out);
+}
+.sheet-side[data-state='closed'] {
+  animation: sheet-slide-out-right var(--duration-fast) var(--ease-out) forwards;
+}
+.sheet-bottom[data-state='open'] {
+  animation: sheet-slide-in-bottom var(--duration-base) var(--ease-out);
+}
+.sheet-bottom[data-state='closed'] {
+  animation: sheet-slide-out-bottom var(--duration-fast) var(--ease-out) forwards;
 }

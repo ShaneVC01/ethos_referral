@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-public
 seed/
 .env
 .env.*
@@ -7,3 +8,10 @@ seed/
 *.log
 .DS_Store
 .vite
+# Obsidian vault (docs/) and graphify output
+docs/graph/
+docs/.obsidian/workspace*.json
+docs/.obsidian/cache
+graphify-out/cache/
+graphify-out/graph.html
+.claude/knowledge-refresh.*

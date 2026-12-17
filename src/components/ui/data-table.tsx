@@ -106,7 +106,7 @@ function SortHeader<T>({ header }: { header: Header<T, unknown> }) {
       )}
       aria-label={`${label}, ${action}`}
     >
-      <span className="min-w-0">{content}</span>
+      <span className="whitespace-nowrap">{content}</span>
       <Icon
         size={14}
         strokeWidth={1.75}
@@ -117,6 +117,19 @@ function SortHeader<T>({ header }: { header: Header<T, unknown> }) {
   );
 }
 
+/**
+ * Column width for a heading. A sortable heading is never narrower than its label plus the sort arrow
+ * and cell padding, so the arrow always sits to the right of the label (never on top of it).
+ */
+function headerWidth<T>(header: Header<T, unknown>): number | undefined {
+  const size = header.column.columnDef.size;
+  if (!header.column.getCanSort()) return size;
+  const label = columnLabel(header.column);
+  // About 8px per character at text-sm, 14px arrow plus 4px gap, 24px cell padding, 8px for the button inset.
+  const needed = Math.ceil(label.length * 8 + 18 + 24 + 8);
+  return size === undefined ? undefined : Math.max(size, needed);
+}
+
 export interface DataTableProps<T> {
   /** Accessible name for the table. Required. */
   caption: string;
@@ -124,6 +137,8 @@ export interface DataTableProps<T> {
   columns: ColumnDef<T, unknown>[];
   getRowId: (row: T) => string;
   density?: Density;
+  /** Extra classes for a row, for example a status tint. Ignored while the row is selected or active, so those states always show. */
+  rowClassName?: (row: T) => string | undefined;
   /** Highlights the row for the open detail (split view). */
   selectedId?: string | null;
   /** Enter, click or tap on a row. */
@@ -217,6 +232,7 @@ export function DataTable<T>({
   columns,
   getRowId,
   density = 'comfortable',
+  rowClassName,
   selectedId,
   onRowActivate,
   renderCard,
@@ -251,17 +267,43 @@ export function DataTable<T>({
   }
 
   // Server mode: a column sorts only when the server knows its field. The table never reorders the page.
+  // Stable column definitions. Pages often rebuild their columns on every render; if the table saw new
+  // cell functions each time, React would treat every cell as a new component and remount it, which
+  // closes open menus and popovers inside cells (the work queue "more actions" menu flashed and closed).
+  // The table keeps one definition per column shape and each cell and accessor calls the latest version.
+  const latestColumns = useRef(columns);
+  latestColumns.current = columns;
+  const columnsKey = columns
+    .map((c) => `${c.id ?? ('accessorKey' in c ? String(c.accessorKey) : '')}:${c.size ?? ''}:${c.meta?.sortField ?? ''}:${String(c.enableSorting)}:${hasAccessor(c)}`)
+    .join('|');
   const tableColumns = useMemo(
     () =>
-      server
-        ? columns.map((c) => {
-            const sortable = c.enableSorting !== false && !!c.meta?.sortField;
-            // TanStack only lets a column sort when it has an accessor. The server does the sorting, so a stub is enough.
-            const withAccessor = sortable && !hasAccessor(c) ? { ...c, accessorFn: () => undefined } : c;
-            return { ...withAccessor, enableSorting: sortable } as ColumnDef<T, unknown>;
-          })
-        : columns,
-    [columns, server],
+      columns.map((c, i) => {
+        const latest = () => latestColumns.current[i] ?? c;
+        let def: ColumnDef<T, unknown> = { ...c };
+        if (typeof c.cell === 'function') {
+          def.cell = (ctx) => {
+            const fn = latest().cell;
+            return typeof fn === 'function' ? fn(ctx) : (fn ?? null);
+          };
+        }
+        if ('accessorFn' in c && typeof c.accessorFn === 'function') {
+          (def as { accessorFn: (row: T, index: number) => unknown }).accessorFn = (row, index) => {
+            const now = latest();
+            return 'accessorFn' in now && typeof now.accessorFn === 'function' ? now.accessorFn(row, index) : undefined;
+          };
+        }
+        if (server) {
+          const sortable = c.enableSorting !== false && !!c.meta?.sortField;
+          // TanStack only lets a column sort when it has an accessor. The server does the sorting, so a stub is enough.
+          if (sortable && !hasAccessor(c)) def = { ...def, accessorFn: () => undefined } as ColumnDef<T, unknown>;
+          def = { ...def, enableSorting: sortable } as ColumnDef<T, unknown>;
+        }
+        return def;
+      }),
+    // Rebuilt only when the column set or its shape changes; cell and accessor bodies are read live above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [columnsKey, server],
   );
 
   const table = useReactTable({
@@ -386,7 +428,7 @@ export function DataTable<T>({
                 <div
                   className={cn(
                     'rounded-panel border bg-surface',
-                    selected || active ? 'border-accent bg-accent-subtle' : 'border-line',
+                    selected || active ? 'border-accent bg-accent-subtle' : ['border-line', rowClassName?.(row.original)],
                   )}
                   aria-current={selected ? 'true' : undefined}
                 >
@@ -414,7 +456,7 @@ export function DataTable<T>({
                         'border-b border-line px-3 py-2 text-left text-sm font-medium text-ink-muted',
                         hideBelowMd.includes(header.column.id) && 'hidden md:table-cell',
                       )}
-                      style={{ width: header.column.columnDef.size }}
+                      style={{ width: headerWidth(header) }}
                     >
                       {header.isPlaceholder ? null : <SortHeader header={header} />}
                     </th>
@@ -445,6 +487,7 @@ export function DataTable<T>({
                   }}
                   className={cn(
                     'cursor-pointer text-ink hover:bg-canvas',
+                    !active && !selected && rowClassName?.(row.original),
                     active && 'bg-canvas',
                     selected && 'bg-accent-subtle hover:bg-accent-subtle',
                   )}

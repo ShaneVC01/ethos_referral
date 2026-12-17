@@ -2,16 +2,21 @@
  * Runs the shared import parser in a Web Worker, so a 4,000-row tracker does not freeze the screen.
  * The worker reads the workbook with SheetJS and sends back plain results.
  */
-import type { Referrer, ReferrerHistory } from '@/domain';
-import type { LookupContext, TrackerParseResult, UnmatchedCode } from '@/import';
+import type { Practice, Referrer, ReferrerHistory } from '@/domain';
+import type { LookupContext, MasterSource, MasterSourceHistory, TrackerParseResult, UnmatchedCode } from '@/import';
 
 export type ParseKind = 'tracker' | 'master';
 
 export interface MasterSummary {
   referrers: Referrer[];
-  practiceCount: number;
-  historyCount: number;
+  practices: Practice[];
+  /** Edge referral history, no patient names. Needed to load the master, not for the preview. */
+  history: ReferrerHistory[];
+  /** Other Sources and Patient Referrers, and their Edge history. */
+  sources: MasterSource[];
+  sourceHistory: MasterSourceHistory[];
   skippedReferrers: number;
+  unlinkedPractice: number;
   historyWithoutReferrer: number;
   unmatched: UnmatchedCode[];
   tabs: Array<{ name: string; rows: number }>;
@@ -68,6 +73,3 @@ export function parseInWorker(kind: ParseKind, file: File, context: LookupContex
       });
   });
 }
-
-/** Referrer history is not needed for the preview. Kept here so the type stays with the summary. */
-export type HistoryRow = ReferrerHistory;

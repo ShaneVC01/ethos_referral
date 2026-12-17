@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { SaveBar } from '@/components/ui/save-bar';
 import { Checkbox, Field, Input, Select } from '@/components/ui/forms';
 import { Panel, Skeleton } from '@/components/ui/surfaces';
 import { notifyError, notifySuccess } from '@/components/ui/toast';
@@ -61,34 +61,25 @@ function CadenceForm({ saved, onDirtyChange }: { saved: CadenceSettings } & TabP
     if (!user) return;
     try {
       await update.mutateAsync({ patch: { cadence: draft }, actorId: user.id });
-      notifySuccess('Cadence saved. New referrals use these offsets.');
+      notifySuccess('Contact timelines saved. New referrals use these offsets.');
     } catch (error) {
-      notifyError(error instanceof Error ? error.message : 'The cadence could not be saved.');
+      notifyError(error instanceof Error ? error.message : 'The contact timelines could not be saved.');
     }
   };
 
   return (
     <div className="space-y-6">
       <Panel
-        title="Contact steps"
+        title="Contact actions"
         description="Offsets count from the date the referral was received. The first text goes out as soon as the referral is saved."
-        actions={
-          <div className="flex gap-2">
-            <Button variant="ghost" size="sm" disabled={!dirty || update.isPending} onClick={() => setDraft(saved)}>
-              Discard changes
-            </Button>
-            <Button size="sm" loading={update.isPending} disabled={!dirty || hasErrors} onClick={() => void save()}>
-              Save cadence
-            </Button>
-          </div>
-        }
       >
+        <SaveBar dirty={dirty} saving={update.isPending} saveDisabled={hasErrors} saveLabel="Save contact timelines" onSave={() => void save()} onDiscard={() => setDraft(saved)} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[40rem] border-collapse text-sm">
-            <caption className="sr-only">Cadence steps, offset, unit, channel and template</caption>
+            <caption className="sr-only">Contact timeline actions, offset, unit, channel and template</caption>
             <thead>
               <tr className="border-b border-line bg-panel text-left text-ink-muted">
-                <th scope="col" className="px-3 py-2 font-medium">Step</th>
+                <th scope="col" className="px-3 py-2 font-medium">Action</th>
                 <th scope="col" className="px-3 py-2 font-medium">Offset</th>
                 <th scope="col" className="px-3 py-2 font-medium">Unit</th>
                 <th scope="col" className="px-3 py-2 font-medium">Channel</th>
@@ -147,7 +138,7 @@ function CadenceForm({ saved, onDirtyChange }: { saved: CadenceSettings } & TabP
         </div>
       </Panel>
 
-      <Panel title="When a referral closes" description="Applies after the final step, three months after receipt by default.">
+      <Panel title="When a referral closes" description="Applies after the final action, three months after receipt by default.">
         <div className="flex flex-col gap-4">
           <Checkbox
             id="close-unsuccessful"

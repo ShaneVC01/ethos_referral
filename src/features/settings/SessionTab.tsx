@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { SaveBar } from '@/components/ui/save-bar';
 import { Field, Input } from '@/components/ui/forms';
 import { Panel, Skeleton } from '@/components/ui/surfaces';
 import { notifyError, notifySuccess } from '@/components/ui/toast';
@@ -43,17 +43,8 @@ function SessionForm({ savedIdle, onDirtyChange }: { savedIdle: number } & TabPr
     <Panel
       title="Session"
       description="Desk computers at clinics are shared. The screen blurs after a period without input, and the signed-in name stays visible."
-      actions={
-        <div className="flex gap-2">
-          <Button variant="ghost" size="sm" disabled={!dirty || update.isPending} onClick={() => { setIdle(String(savedIdle)); setTouched(false); }}>
-            Discard changes
-          </Button>
-          <Button size="sm" loading={update.isPending} disabled={!dirty || !!error} onClick={() => void save()}>
-            Save session
-          </Button>
-        </div>
-      }
     >
+      <SaveBar dirty={dirty} saving={update.isPending} saveDisabled={!!error} saveLabel="Save session" onSave={() => void save()} onDiscard={() => { setIdle(String(savedIdle)); setTouched(false); }} />
       <div className="max-w-sm">
         <Field
           label="Lock after idle minutes"

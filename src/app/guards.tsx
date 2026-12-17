@@ -1,26 +1,36 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import type { StaffRole } from '@/domain';
-import { hasRole, useAuth } from './auth';
+import { canDoAny, type PermissionNeed } from '@/domain';
+import { useAuth } from './auth';
+import { AuthLoading } from './AuthLayout';
+import { NoAccessPage } from './NoAccessPage';
 
-/** Sends signed-out visitors to /login and remembers where they were going. */
+/**
+ * Waits for the session check, then sends signed out visitors to /login (remembering where they were going).
+ * A signed in person whose account is switched off sees the "not active" screen, never the app.
+ */
 export function RequireAuth({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { status } = useAuth();
   const location = useLocation();
-  if (!user) {
+  if (status === 'loading') return <AuthLoading />;
+  if (status === 'noAccess') return <NoAccessPage />;
+  if (status === 'signedOut') {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
   return <>{children}</>;
 }
 
-/** Shows the page only to the listed roles. Others see a plain message, never a flash of content. */
-export function RequireRole({ roles, children }: { roles: StaffRole[]; children: ReactNode }) {
+/**
+ * Shows the page only to people holding the permission (or any one of a list). Others see a plain message, never a flash of content.
+ * This is a courtesy: the database refuses the same requests whatever the screen shows.
+ */
+export function RequirePermission({ permission, children }: { permission: PermissionNeed; children: ReactNode }) {
   const { user } = useAuth();
-  if (!hasRole(user, roles)) {
+  if (!canDoAny(user, permission)) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-        <p className="text-lg font-semibold text-ink">This page is for managers</p>
-        <p className="text-base text-ink-muted">Ask a manager if you need access to this area.</p>
+        <p className="text-lg font-semibold text-ink">You do not have access to this page</p>
+        <p className="text-base text-ink-muted">Ask an administrator if you need access to this area.</p>
       </div>
     );
   }

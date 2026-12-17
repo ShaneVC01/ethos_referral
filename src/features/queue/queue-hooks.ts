@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/app/auth';
 import { data, type QueueQuery, type ReferralFilterQuery } from '@/data';
-import { useLookups } from '@/data/hooks';
+import { LIVE, useLookups } from '@/data/hooks';
 import { useMemo, useEffect, useState } from 'react';
 
 /*
@@ -15,6 +15,7 @@ export function useQueuePage(query: QueueQuery) {
     queryKey: ['referrals', 'queue', query] as const,
     queryFn: () => data.referrals.queue(query),
     placeholderData: keepPreviousData,
+    ...LIVE,
   });
 }
 
@@ -24,6 +25,7 @@ export function useReferralSummary(query: ReferralFilterQuery) {
     queryKey: ['referrals', 'summary', query] as const,
     queryFn: () => data.referrals.summary(query),
     placeholderData: keepPreviousData,
+    ...LIVE,
   });
 }
 

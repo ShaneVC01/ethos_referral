@@ -15,12 +15,14 @@ import {
   SMS_STATUSES,
   STAFF_ROLES,
   SUBMISSION_TYPES,
+  type StaffRole,
 } from './enums';
+import type { Permission } from './permissions';
 
 /*
  * Entity schemas. These mirror the Supabase tables in PRODUCT plan section "Data schema".
  * Conventions:
- *  - ids are opaque strings (uuid in Supabase, prefixed strings in the mock: "ref_", "clin_"...).
+ *  - ids are opaque strings (uuid).
  *  - timestamps are ISO 8601 strings with offset (UTC in storage, shown in Australia/Brisbane).
  *  - dates without time are 'YYYY-MM-DD'.
  *  - phones are stored as the digits-only AU form where possible ("0412345678"); display with formatAuMobile.
@@ -37,6 +39,9 @@ export const ClinicSchema = z.object({
   code: z.string().min(1), // canonical code as used in the tracker, e.g. "UMG", "TWG"
   name: z.string().min(1), // "Upper Mount Gravatt"
   openedOn: nullable(isoDate),
+  /** Shown to patients in texts as {clinicPhone}. Typed as the clinic wants it read. */
+  phone: nullable(z.string()),
+  address: nullable(z.string()),
   active: z.boolean(),
 });
 export type Clinic = z.infer<typeof ClinicSchema>;
@@ -50,8 +55,14 @@ export type ClinicAlias = z.infer<typeof ClinicAliasSchema>;
 export const OrthodontistSchema = z.object({
   id,
   shortCode: z.string().min(1), // e.g. "AC", "MAT", "KSF"
-  fullName: z.string().min(1), // "Anna Chang"
+  fullName: z.string().min(1), // "Anna Chang". The combined first and last name, kept in step by the database.
+  /** Shown before the name in texts. Defaults to Dr. */
+  title: z.string().default('Dr'),
+  firstName: z.string().default(''),
+  lastName: z.string().default(''),
   startDate: nullable(isoDate),
+  /** For notifications to the orthodontist later. */
+  email: nullable(z.string()),
   active: z.boolean(),
   notes: nullable(z.string()),
 });
@@ -79,7 +90,6 @@ export const StaffSchema = z.object({
   id,
   initials: z.string().min(1), // tracker initials: BM, SL, KT, JM, CC, TM...
   name: z.string().min(1), // editable in Settings. Seeded as initials until confirmed
-  role: z.enum(STAFF_ROLES),
   active: z.boolean(),
 });
 export type Staff = z.infer<typeof StaffSchema>;
@@ -93,6 +103,7 @@ export const PracticeSchema = z.object({
   postcode: nullable(z.string()),
   phone: nullable(z.string()),
   email: nullable(z.string()),
+  segment: z.string().default(''), // Referrer Master: Active, Lapsing, Lapsed or No referral recorded in Edge
 });
 export type Practice = z.infer<typeof PracticeSchema>;
 
@@ -271,7 +282,7 @@ export type SmsTemplate = z.infer<typeof SmsTemplateSchema>;
 export const AttachmentSchema = z.object({
   id,
   referralId: id,
-  storagePath: z.string(), // Supabase Storage path in production, object URL or key in mock
+  storagePath: z.string(), // Supabase Storage path
   fileName: z.string(),
   sizeBytes: z.number().int().nonnegative(),
   mimeType: z.string(),
@@ -331,8 +342,7 @@ export const AppSettingsSchema = z.object({
   cadence: CadenceSettingsSchema,
   idleLockMinutes: z.number().int().min(1).max(120),
   clinicTimezone: z.literal('Australia/Brisbane'),
-  demoClockEnabled: z.boolean(),
-  /** Imported work due before this clinic day goes to the spreadsheet backlog. Null means 14 days before the demo today. */
+  /** Imported work due before this clinic day goes to the spreadsheet backlog. Null means 14 days before today. */
   queueCutoverDate: isoDate.nullable().optional(),
   /** Referrer email wording. Missing means the defaults in domain/notices.ts. */
   noticeTemplates: z.array(NoticeTemplateSchema).optional(),
@@ -354,8 +364,22 @@ export const ImportBatchSchema = z.object({
     conflict: z.number().int().nonnegative(),
     error: z.number().int().nonnegative(),
   }),
+  /** True when a commit started but has not finished (Supabase). The import can be finished or rolled back. */
+  applying: z.boolean().optional(),
+  /** After a rollback: referrals the batch created that were kept because they had been worked on since. */
+  kept: z.number().int().nonnegative().optional(),
 });
 export type ImportBatch = z.infer<typeof ImportBatchSchema>;
+
+/** Result of linking typed referrer names to Referrer Master entries (api.referrals_link_referrers). */
+export const LinkReferrersResultSchema = z.object({
+  typed: z.number().int(), // referrals that had a typed name and no referrer, before this run
+  linked: z.number().int(),
+  ambiguous: z.number().int(), // typed names that fit more than one referrer, left alone
+  remaining: z.number().int(), // referrals still holding a typed name afterwards
+  names: z.array(z.object({ name: z.string(), referrals: z.number().int() })), // commonest names still typed, at most 50
+});
+export type LinkReferrersResult = z.infer<typeof LinkReferrersResultSchema>;
 
 export const ImportRowSchema = z.object({
   id,
@@ -396,8 +420,77 @@ export const AuditEntrySchema = z.object({
   entityType: z.string(), // "referral", "contact_attempt", "sms_message", "settings"...
   entityId: nullable(z.string()),
   summary: z.string(), // plain language, no patient names. "Status changed from New to Booked"
+  /** Field level old and new values for detail edits. Held for the audit trail only, never shown in toasts. */
+  changes: z.array(z.object({ field: z.string(), from: nullable(z.string()), to: nullable(z.string()) })).optional(),
 });
 export type AuditEntry = z.infer<typeof AuditEntrySchema>;
 
-/** A signed-in staff member as held by the app shell (mock login). */
-export type SessionUser = Pick<Staff, 'id' | 'name' | 'role' | 'initials'>;
+/**
+ * A signed-in staff member as held by the app shell. permissions is the server's answer (api.app_bootstrap). The UI hides controls from it. The server enforces the same rules.
+ */
+export interface SessionUser {
+  /** The staff record id (the actor on every write). */
+  id: string;
+  name: string;
+  /** First name only, for the {userFirstName} merge field in texts. */
+  firstName: string;
+  initials: string;
+  role: StaffRole;
+  email?: string;
+  permissions: Permission[];
+}
+
+export const AppUserStatusSchema = z.enum(['active', 'deactivated']);
+export type AppUserStatus = z.infer<typeof AppUserStatusSchema>;
+
+/** A person (profile), as shown on Settings, Users. pending is true until they register with their email. */
+export const AppUserSchema = z.object({
+  id: z.string(),
+  email: nullable(z.string()),
+  name: nullable(z.string()),
+  firstName: z.string(),
+  lastName: z.string(),
+  initials: nullable(z.string()),
+  role: z.enum(STAFF_ROLES),
+  status: AppUserStatusSchema,
+  pending: z.boolean(),
+  createdAt: isoDateTime,
+  lastSignInAt: nullable(isoDateTime),
+});
+export type AppUser = z.infer<typeof AppUserSchema>;
+
+export interface RoleInfo {
+  key: StaffRole;
+  label: string;
+  description: string | null;
+  isSystem: boolean;
+  permissionCount: number;
+}
+
+/** One permission in the catalogue, as the role grid shows it. `requires` lists the permissions it cannot work without. */
+export const PermissionInfoSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  category: z.string(),
+  description: nullable(z.string()),
+  requires: z.array(z.string()),
+});
+export type PermissionInfo = z.infer<typeof PermissionInfoSchema>;
+
+/** A role with the permission keys it holds now. */
+export const RoleGrantSchema = z.object({
+  key: z.enum(STAFF_ROLES),
+  label: z.string(),
+  description: nullable(z.string()),
+  isSystem: z.boolean(),
+  userCount: z.number(),
+  permissions: z.array(z.string()),
+});
+export type RoleGrant = z.infer<typeof RoleGrantSchema>;
+
+/** The whole grid for Settings, Roles and permissions: roles across, permissions down (already in display order). */
+export const RolesMatrixSchema = z.object({
+  roles: z.array(RoleGrantSchema),
+  permissions: z.array(PermissionInfoSchema),
+});
+export type RolesMatrix = z.infer<typeof RolesMatrixSchema>;

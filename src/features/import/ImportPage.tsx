@@ -6,12 +6,13 @@ import { Panel } from '@/components/ui/surfaces';
 import { notifyError, notifySuccess } from '@/components/ui/toast';
 import { useAuth } from '@/app/auth';
 import { data } from '@/data';
-import { useCommitImport, useStageImport } from '@/data/hooks';
-import type { ImportBatch } from '@/domain';
-import type { StageImportRow } from '@/data/repository';
+import { useCommitImport, useCommitMaster, useLinkReferrers, useStageImport } from '@/data/hooks';
+import type { ImportBatch, LinkReferrersResult } from '@/domain';
+import type { MasterLoadProgress, MasterLoadResult, StageImportRow } from '@/data/repository';
 import type { LookupContext } from '@/import';
 import { BatchHistory } from './BatchHistory';
 import { MasterReview, TrackerReview, count } from './ImportReview';
+import { LinkReferrersPanel, LinkResultView } from './LinkReferrers';
 import { parseInWorker, type ParseKind, type ParseOutput, type ParseProgress } from './parse-client';
 
 type Phase =
@@ -19,7 +20,16 @@ type Phase =
   | { name: 'parsing'; fileName: string; size: number; progress: ParseProgress | null }
   | { name: 'error'; fileName: string; message: string }
   | { name: 'preview'; fileName: string; output: ParseOutput; batch: ImportBatch | null; staging: boolean; existingIds: Set<string> | null }
-  | { name: 'committed'; fileName: string; batch: ImportBatch };
+  | { name: 'committed'; fileName: string; batch: ImportBatch }
+  | { name: 'loading-master'; fileName: string; progress: MasterLoadProgress | null }
+  | { name: 'master-loaded'; fileName: string; result: MasterLoadResult; link: LinkReferrersResult | null; linkError: string | null };
+
+const MASTER_PART_LABEL: Record<MasterLoadProgress['part'], string> = {
+  practices: 'practices',
+  referrers: 'referrers',
+  sources: 'other sources and patient referrers',
+  history: 'Edge history rows',
+};
 
 const LARGE_FILE_BYTES = 2 * 1024 * 1024;
 
@@ -75,6 +85,7 @@ function toStageRows(output: Extract<ParseOutput, { kind: 'tracker' }>): StageIm
     message: r.messages.length ? r.messages.join(' ') : null,
     currentStep: r.candidate ? r.currentStep : undefined,
     contacts: r.candidate ? r.contacts : undefined,
+    closedAt: r.candidate ? r.closedAt : undefined,
   }));
 }
 
@@ -87,6 +98,8 @@ export function ImportPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const stage = useStageImport();
   const commit = useCommitImport();
+  const commitMaster = useCommitMaster();
+  const linkReferrers = useLinkReferrers();
 
   const handleFile = async (file: File) => {
     const fileName = file.name;
@@ -123,6 +136,33 @@ export function ImportPage() {
     }
   };
 
+  /** Loads the master, then links referrals that hold a typed name. The load is safe to repeat if it stops part way. */
+  const onCommitMaster = async () => {
+    if (phase.name !== 'preview' || phase.output.kind !== 'master') return;
+    const previous = phase;
+    const { fileName } = phase;
+    const { practices, referrers, sources, history, sourceHistory } = phase.output.result;
+    setPhase({ name: 'loading-master', fileName, progress: null });
+    try {
+      const result = await commitMaster.mutateAsync({
+        load: { practices, referrers, sources, history, sourceHistory },
+        onProgress: (progress) => setPhase((p) => (p.name === 'loading-master' ? { ...p, progress } : p)),
+      });
+      let link: LinkReferrersResult | null = null;
+      let linkError: string | null = null;
+      try {
+        link = await linkReferrers.mutateAsync();
+      } catch (error) {
+        linkError = error instanceof Error ? error.message : 'The referrals could not be linked.';
+      }
+      notifySuccess('Referrer Master loaded');
+      setPhase({ name: 'master-loaded', fileName, result, link, linkError });
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'The Referrer Master could not be loaded. Try again.');
+      setPhase(previous);
+    }
+  };
+
   const reset = () => setPhase({ name: 'idle' });
 
   const onDrop = (e: DragEvent<HTMLDivElement>) => {
@@ -134,7 +174,7 @@ export function ImportPage() {
 
   return (
     <>
-      <PageHeader title="Import" description="Load referral tracker files. Preview before anything is saved." />
+      <PageHeader title="Import" description="Load the referral tracker and the Referrer Master. Preview before anything is saved." />
 
       {phase.name === 'idle' || phase.name === 'error' ? (
         <Panel title="Choose a file" description="Each row is checked before anything is saved. Nothing changes until you commit.">
@@ -204,7 +244,54 @@ export function ImportPage() {
       ) : null}
 
       {phase.name === 'preview' && phase.output.kind === 'master' ? (
-        <MasterReview summary={phase.output.result} existingIds={phase.existingIds} onDiscard={reset} />
+        <MasterReview summary={phase.output.result} existingIds={phase.existingIds} committing={commitMaster.isPending} onCommit={onCommitMaster} onDiscard={reset} />
+      ) : null}
+
+      {phase.name === 'loading-master' ? (
+        <Panel title="Loading the Referrer Master" description={phase.fileName}>
+          <div role="progressbar" aria-label="Loading the Referrer Master" aria-valuemin={0} aria-valuemax={phase.progress?.total ?? 1} aria-valuenow={phase.progress?.done ?? 0} className="h-2 w-full overflow-hidden rounded-full bg-[var(--color-line-subtle)]">
+            <div className="h-full bg-[var(--color-accent)] transition-[width] duration-200 ease-out" style={{ width: `${phase.progress ? Math.round((phase.progress.done / Math.max(phase.progress.total, 1)) * 100) : 0}%` }} />
+          </div>
+          <p className="mt-2 text-sm text-[var(--color-ink-muted)]" aria-live="polite">
+            {phase.progress ? `Saving ${MASTER_PART_LABEL[phase.progress.part]}: ${count(phase.progress.done)} of ${count(phase.progress.total)}` : 'Starting'}
+          </p>
+        </Panel>
+      ) : null}
+
+      {phase.name === 'master-loaded' ? (
+        <>
+          <Panel title="Referrer Master loaded" description={phase.fileName}>
+            <ul className="space-y-1 text-sm tabular-nums">
+              <li>
+                Referrers: {count(phase.result.referrers.added)} new, {count(phase.result.referrers.updated)} updated. {count(phase.result.held.referrers)} held in total.
+              </li>
+              <li>
+                Other sources and patient referrers: {count(phase.result.sources.added)} new, {count(phase.result.sources.updated)} updated.
+              </li>
+              <li>
+                Practices: {count(phase.result.practices.added)} new, {count(phase.result.practices.updated)} updated. {count(phase.result.held.practices)} held in total.
+              </li>
+              <li>
+                Edge history: {count(phase.result.history.added)} new, {count(phase.result.history.updated)} updated
+                {phase.result.history.skipped > 0 ? `, ${count(phase.result.history.skipped)} left out (no matching referrer, no valid date or a repeat)` : ''}. {count(phase.result.held.history)} held in total.
+              </li>
+            </ul>
+            <Button className="mt-4" variant="secondary" onClick={reset}>
+              Import another file
+            </Button>
+          </Panel>
+          {phase.link ? (
+            <Panel title="Referrals linked to referrers">
+              <LinkResultView result={phase.link} />
+            </Panel>
+          ) : (
+            <Panel title="Referrals not linked yet">
+              <p role="alert" className="text-sm text-[var(--color-danger)]">
+                {phase.linkError ?? 'The referrals could not be linked.'} The Referrer Master is saved. Use Link referrals now below to try again.
+              </p>
+            </Panel>
+          )}
+        </>
       ) : null}
 
       {phase.name === 'committed' ? (
@@ -217,6 +304,8 @@ export function ImportPage() {
           </Button>
         </Panel>
       ) : null}
+
+      {(phase.name === 'idle' || phase.name === 'error' || phase.name === 'master-loaded') ? <LinkReferrersPanel /> : null}
 
       <BatchHistory />
     </>

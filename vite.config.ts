@@ -4,8 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
-// Two entries: `index.html` is the staff app (PWA, service worker),
-// `refer.html` is the public referral form (no app code, no service worker).
+// One app, one entry. The anonymous referral form is a lazy route (/referral-form) inside it.
 export default defineConfig({
   plugins: [
     react(),
@@ -32,14 +31,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        // Default precache limit. Seed chunks are excluded below, so nothing large is needed here.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // The public form is a separate bundle and must not be precached by the staff app.
-        // Seed chunks (patient data, written to dist/seed) are never precached, so they stay out of device caches.
-        globIgnores: ['**/refer.html', '**/assets/refer-*', '**/seed/**'],
         navigateFallback: '/index.html',
-        // Never serve the app shell for the public form or its assets.
-        navigateFallbackDenylist: [/^\/refer/],
       },
       devOptions: { enabled: false },
     }),
@@ -47,16 +40,7 @@ export default defineConfig({
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
-  build: {
-    rollupOptions: {
-      input: {
-        main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        refer: fileURLToPath(new URL('./refer.html', import.meta.url)),
-      },
-      output: {
-        // Seed JSON chunks go to dist/seed so the service worker can ignore them by path.
-        chunkFileNames: (chunk) => (chunk.facadeModuleId?.replace(/\\/g, '/').includes('/seed/') ? 'seed/[name]-[hash].js' : 'assets/[name]-[hash].js'),
-      },
-    },
-  },
+  // xlsx is only imported inside the import Web Worker, so the dev server would find it mid session, re-optimise and
+  // reload the whole page when someone picks a file. Listing it here bundles it at start up instead.
+  optimizeDeps: { include: ['xlsx'] },
 });

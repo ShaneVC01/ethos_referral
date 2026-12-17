@@ -5,3 +5,5 @@ export * from './cadence';
 export * from './display';
 export * from './templates';
 export * from './notices';
+export * from './permissions';
+export * from './dashboard';

@@ -7,7 +7,9 @@ import {
   CLINIC_TZ,
   digitsOnly,
   formatAuDate,
+  formatDate,
   formatDue,
+  isAuMobile,
   isOpenStatus,
   nextAction,
   normaliseName,
@@ -37,6 +39,16 @@ export function isOpenReferral(r: Pick<Referral, 'status' | 'closedReason'>): bo
 }
 
 /* ---------- outcomes ---------- */
+
+/** Referral outcomes, shared by the referral view's bar and the Log call outcome sheet so the wording matches. */
+export type ReferralOutcome = 'booked' | 'to_call_us' | 'declined' | 'return' | 'do_not_contact';
+export const REFERRAL_OUTCOMES: Array<{ value: ReferralOutcome; label: string; icon: UiIconName }> = [
+  { value: 'booked', label: 'Appointment booked', icon: 'check' },
+  { value: 'to_call_us', label: 'To call us', icon: 'phone' },
+  { value: 'declined', label: 'Declined', icon: 'x' },
+  { value: 'return', label: 'Return to referrer', icon: 'reply' },
+  { value: 'do_not_contact', label: 'Do not contact', icon: 'ban' },
+];
 
 /** Outcomes where the patient was not reached. Steps 1 to 3 send a Coax text after these, or close the referral on the final call. */
 export const NO_CONTACT_OUTCOMES: ContactOutcome[] = ['lm_coax_sent', 'coax_sent', 'emailed'];
@@ -118,9 +130,9 @@ export interface TodayItem {
   bucket: BucketKey;
   referral: Referral | null;
   message: SmsMessage | null;
-  /** Plain language, for example "Day 14 call and Coax #3 due Thu 4 Dec". */
+  /** Plain language, for example "Day 14 call due Thu 4 Dec". */
   reason: string;
-  /** The next action in words: "Log Day 14 call", "Send Coax #1", "Reply: wants to book". */
+  /** The next action in words: "Log Day 14 call", "Send SMS", "Reply: wants to book". */
   action: string;
   dueAt: string | null;
   overdue: boolean;
@@ -142,7 +154,7 @@ const CALL_ACTION: Record<number, string> = { 1: 'Log Day 1 call', 2: 'Log Day 1
 
 /** Plain-language next action for a cadence step. */
 export function actionFor(step: number): string {
-  if (step === 0) return 'Send Coax #1';
+  if (step === 0) return 'Send SMS';
   return CALL_ACTION[step] ?? 'Log call';
 }
 
@@ -339,6 +351,10 @@ export function nextDueSummary(referrals: Referral[], cadence: CadenceSettings, 
 
 /* ---------- duplicates and siblings ---------- */
 
+/** A patient can only be texted when the number on file is an Australian mobile (04xx xxx xxx). Other rows cannot be selected for batch actions. */
+export const canText = (r: { phone: string | null }): boolean => isAuMobile(r.phone);
+export const NO_PHONE_REASON = 'No mobile number on file';
+
 /**
  * Other referrals that may be the same patient or a sibling: same phone (last 9 digits), or same surname and address.
  * Shown as a marker, never merged automatically.
@@ -370,7 +386,7 @@ export function ageGroupLabel(group: Referral['ageGroup']): string {
 
 /** Date for the received column and export: DD/MM/YYYY in the clinic calendar. */
 export function receivedDate(r: Pick<Referral, 'receivedAt'>): string {
-  return formatAuDate(clinicDay(r.receivedAt));
+  return formatDate(clinicDay(r.receivedAt));
 }
 
 /* ---------- CSV export ---------- */
@@ -400,7 +416,7 @@ export function referralsToCsv(rows: Referral[], names: CsvNames, cadence: Caden
     'Orthodontist',
     'Source',
     'Status',
-    'Cadence step',
+    'Action',
     'Next action due',
     'Assigned to',
     'Edge patient ID',
@@ -452,11 +468,18 @@ export function buildUpcoming(referrals: Referral[], cadence: CadenceSettings, n
   return items.sort((a, b) => (a.dueAt ?? '').localeCompare(b.dueAt ?? ''));
 }
 
-/** Short Australian date for dense tables: "18 Jan". */
+/** Date for dense tables: "18 Jan 26". Same as formatDate. */
 export function shortDate(value: string | Date): string {
-  return new Intl.DateTimeFormat('en-AU', { day: 'numeric', month: 'short', timeZone: CLINIC_TZ }).format(typeof value === 'string' ? new Date(value) : value);
+  return formatDate(value);
 }
 
 /** Stage names as the team says them. Index is the cadence step. */
 export const STAGE_NAMES = ['SMS', '1st call', '2nd call', '3rd call'] as const;
 
+/** Age filter. Not set means the age group has not been entered. */
+export const AGE_OPTIONS = [
+  { value: 'A', label: 'Adult' },
+  { value: 'Y', label: 'Youth' },
+  { value: 'C', label: 'Child' },
+  { value: 'none', label: 'Not set' },
+] as const;

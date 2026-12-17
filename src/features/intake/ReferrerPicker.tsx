@@ -6,6 +6,7 @@ import { Field, Input } from '@/components/ui/forms';
 import { ICONS } from '@/components/ui/icons';
 import { useLookups, usePracticeMap, useReferrer, useReferrerSearch } from '@/data/hooks';
 import { clinicName, type IntakeState } from './intakeModel';
+import { ReferrerFormSheet } from '@/features/referrers/ReferrerForm';
 
 export interface ReferrerPickerProps {
   value: IntakeState['referrer'];
@@ -21,6 +22,7 @@ export interface ReferrerPickerProps {
  */
 export function ReferrerPicker({ value, onChange, errorFor, touch }: ReferrerPickerProps) {
   const [query, setQuery] = useState('');
+  const [saveOpen, setSaveOpen] = useState(false);
   const search = useReferrerSearch(query, !value.notListed);
   const selected = useReferrer(value.referrerId ?? undefined);
   const lookups = useLookups();
@@ -60,6 +62,20 @@ export function ReferrerPicker({ value, onChange, errorFor, touch }: ReferrerPic
         <Field label="Address" id="intake-referrerAddress">
           <Input autoComplete="off" value={value.address} onChange={(e) => onChange({ ...value, address: e.target.value })} />
         </Field>
+        <div className="flex flex-col gap-1">
+          <div>
+            <Button variant="secondary" icon="plus" onClick={() => setSaveOpen(true)}>
+              Save as new referrer
+            </Button>
+          </div>
+          <p className="text-sm text-ink-muted">Adds this referrer to the Referrer Master and links this referral to them.</p>
+        </div>
+        <ReferrerFormSheet
+          open={saveOpen}
+          onOpenChange={setSaveOpen}
+          prefill={{ ...splitName(value.name), phone: value.phone, email: value.email, address: value.address }}
+          onSaved={(saved) => onChange({ ...value, referrerId: saved.id, notListed: false })}
+        />
       </div>
     );
   }
@@ -99,4 +115,10 @@ export function ReferrerPicker({ value, onChange, errorFor, touch }: ReferrerPic
       </div>
     </div>
   );
+}
+
+/** Splits a typed name into first and last name for the new referrer form. The last word is the last name. */
+function splitName(name: string): { firstName: string; lastName: string } {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return { firstName: parts[0] ?? '', lastName: parts.slice(1).join(' ') };
 }

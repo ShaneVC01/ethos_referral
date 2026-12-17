@@ -5,8 +5,8 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
-import type { AppSettings, NewContactAttempt, NewReferral, Practice, ReferrerNotification } from '@/domain';
-import { data, demoClock, type BookedAtReceipt, type NewReferrerNotice, type ChangeStatusInput, type ListImportRowsQuery, type HistorySortField, type NoticeQuery, type PageQuery, type ReferralQuery, type ReferrerQuery, type SendSmsInput, type SimulateSmsInput, type SmsQuery, type StageImportRow } from './index';
+import type { AppSettings, AppUserStatus, Attachment, NewContactAttempt, NewReferral, Practice, ReferrerNotification, StaffRole } from '@/domain';
+import { data, type UserQuery, type BatchRequest, type PracticeInput, type ReferralDetailsPatch, type ReferrerInput, type ReferrerPatch, type BookedAtReceipt, type NewAttachment, type NewReferrerNotice, type ChangeStatusInput, type ListImportRowsQuery, type MasterLoad, type MasterLoadProgress, type HistorySortField, type NoticeQuery, type PageQuery, type ReferralQuery, type ReferrerQuery, type SendNowRequest, type SmsQuery, type StageImportRow, type BatchSelection } from './index';
 
 export const queryKeys = {
   referrals: ['referrals'] as const,
@@ -25,7 +25,13 @@ export const queryKeys = {
   referrerReferrals: (id: string) => ['referrers', 'referrals', id] as const,
   notifications: (referrerId?: string) => ['referrers', 'notifications', referrerId ?? 'all'] as const,
   lookups: ['lookups'] as const,
+  coaxLocations: ['coax-locations'] as const,
   staff: ['staff'] as const,
+  users: ['users'] as const,
+  userList: (q: UserQuery) => ['users', 'list', q] as const,
+  roles: ['users', 'roles'] as const,
+  rolesMatrix: ['users', 'roles', 'matrix'] as const,
+  registrationDomains: ['users', 'registration-domains'] as const,
   imports: ['imports'] as const,
   importRows: (q: ListImportRowsQuery) => ['imports', 'rows', q] as const,
   settings: ['settings'] as const,
@@ -33,14 +39,34 @@ export const queryKeys = {
   referralNotices: (referralId: string) => ['referrers', 'notifications', 'referral', referralId] as const,
 };
 
-/** Re-renders when the demo clock moves. Use for queue "today" and overdue labels. */
-export function useDemoNow(): Date {
-  useSyncExternalStore(
-    (cb) => demoClock.subscribe(cb),
-    () => demoClock.snapshot(),
-    () => demoClock.snapshot(),
-  );
-  return demoClock.now();
+/*
+ * The clock the pages use for "today" and overdue labels. It ticks once a minute and keeps the same Date object between
+ * ticks, so a page that puts it in a query key or a memo does not refetch on every render.
+ */
+let clockNow = new Date();
+const clockListeners = new Set<() => void>();
+let clockTimer: ReturnType<typeof setInterval> | undefined;
+
+function subscribeClock(cb: () => void): () => void {
+  clockListeners.add(cb);
+  if (clockTimer === undefined) {
+    clockTimer = setInterval(() => {
+      clockNow = new Date();
+      clockListeners.forEach((l) => l());
+    }, 60_000);
+  }
+  return () => {
+    clockListeners.delete(cb);
+    if (clockListeners.size === 0 && clockTimer !== undefined) {
+      clearInterval(clockTimer);
+      clockTimer = undefined;
+    }
+  };
+}
+
+/** The current time, refreshed every minute. Use for queue "today" and overdue labels. */
+export function useNow(): Date {
+  return useSyncExternalStore(subscribeClock, () => clockNow, () => clockNow);
 }
 
 /* ---------- reads ---------- */
@@ -49,9 +75,54 @@ export function useLookups() {
   return useQuery({ queryKey: queryKeys.lookups, queryFn: () => data.lookups.get(), staleTime: Infinity });
 }
 
+/** One server page of synced Coax locations. */
+export function useCoaxLocations(query: PageQuery) {
+  return useQuery({
+    queryKey: [...queryKeys.coaxLocations, query] as const,
+    queryFn: () => data.lookups.coaxLocations(query),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Confirms or clears the clinic of one Coax location. */
+export function useConfirmCoaxLocation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { coaxLocationId: string; clinicId: string | null; actorId: string }) =>
+      data.lookups.confirmCoaxLocation({ coaxLocationId: vars.coaxLocationId, clinicId: vars.clinicId }, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.coaxLocations }),
+  });
+}
+
 export function useStaff() {
   return useQuery({ queryKey: queryKeys.staff, queryFn: () => data.staff.list(), staleTime: 60_000 });
 }
+
+/** Logins for Settings, Users and roles. The server refuses anyone without users.manage. */
+export function useUsers(query: UserQuery, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.userList(query),
+    queryFn: () => data.users.list(query),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useRoles(enabled = true) {
+  return useQuery({ queryKey: queryKeys.roles, queryFn: () => data.users.roles(), staleTime: 5 * 60_000, enabled });
+}
+
+/** The role by permission grid for Settings, Roles and permissions. The server refuses anyone without roles.manage. */
+export function useRolesMatrix(enabled = true) {
+  return useQuery({ queryKey: queryKeys.rolesMatrix, queryFn: () => data.users.rolesMatrix(), enabled });
+}
+
+/**
+ * Work that other people change while you watch it: the queue, the inbox, the bell and an open referral. These refetch every
+ * 30 seconds (paused while the tab is hidden) and when the tab is focused again. Everything else keeps the app default, so a
+ * form someone is filling in is never replaced under them. Writes still refresh what they touch straight away.
+ */
+export const LIVE = { refetchInterval: 30_000, refetchOnWindowFocus: true } as const;
 
 export function useReferrals(query: ReferralQuery) {
   return useQuery({
@@ -66,6 +137,7 @@ export function useReferral(id: string | undefined) {
     queryKey: queryKeys.referral(id ?? ''),
     queryFn: () => data.referrals.get(id ?? ''),
     enabled: !!id,
+    ...LIVE,
   });
 }
 
@@ -77,21 +149,17 @@ export function useAttachments(referralId: string | undefined) {
   });
 }
 
-/** Every contact attempt, for Today (Ready to book and last contact). One request for the whole queue. */
-export function useAllContacts() {
-  return useQuery({ queryKey: ['contacts', 'all'], queryFn: () => data.contacts.listAll() });
-}
-
 export function useContacts(referralId: string | undefined) {
   return useQuery({
     queryKey: queryKeys.contacts(referralId ?? ''),
     queryFn: () => data.contacts.list(referralId ?? ''),
     enabled: !!referralId,
+    ...LIVE,
   });
 }
 
-export function useSmsMessages(query: SmsQuery) {
-  return useQuery({ queryKey: queryKeys.smsList(query), queryFn: () => data.sms.list(query), placeholderData: keepPreviousData });
+export function useSmsMessages(query: SmsQuery, enabled = true) {
+  return useQuery({ queryKey: queryKeys.smsList(query), queryFn: () => data.sms.list(query), placeholderData: keepPreviousData, enabled, ...LIVE });
 }
 
 export function useSmsTemplates() {
@@ -119,14 +187,6 @@ export function useReferrer(id: string | undefined) {
   return useQuery({
     queryKey: queryKeys.referrer(id ?? ''),
     queryFn: () => data.referrers.get(id ?? ''),
-    enabled: !!id,
-  });
-}
-
-export function useReferrerHistory(id: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.referrerHistory(id ?? ''),
-    queryFn: () => data.referrers.history(id ?? ''),
     enabled: !!id,
   });
 }
@@ -164,18 +224,11 @@ export function useReferrerTypes() {
   return useQuery({ queryKey: ['referrers', 'types'] as const, queryFn: () => data.referrers.types(), staleTime: 5 * 60_000 });
 }
 
-export function useReferrerReferrals(id: string | undefined) {
-  return useQuery({
-    queryKey: queryKeys.referrerReferrals(id ?? ''),
-    queryFn: () => data.referrers.referrals(id ?? ''),
-    enabled: !!id,
-  });
-}
-
-export function useReferrerNotifications(referrerId?: string, status?: ReferrerNotification['status']) {
+export function useReferrerNotifications(referrerId?: string, status?: ReferrerNotification['status'], enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.notifications(referrerId), status ?? 'any'] as const,
     queryFn: () => data.referrers.listNotifications({ referrerId, status }),
+    enabled,
   });
 }
 
@@ -200,6 +253,8 @@ export function useAudit(entityId?: string) {
   return useQuery({
     queryKey: queryKeys.audit(entityId),
     queryFn: () => data.audit.list({ entityId, limit: 100 }),
+    // The timeline of an open referral. The all activity list is not polled.
+    ...(entityId ? LIVE : {}),
   });
 }
 
@@ -211,16 +266,6 @@ export function useReferralMatches(search: string, enabled = true) {
     queryFn: () => data.referrals.list({ search: q, limit: 50 }),
     enabled: enabled && q.length > 0,
     placeholderData: keepPreviousData,
-  });
-}
-
-/** All practices as a Map by id. One cached call, for lists that sort or filter by practice name or suburb. */
-export function usePractices() {
-  return useQuery({
-    queryKey: ['referrers', 'practices'] as const,
-    queryFn: () => data.referrers.practices(),
-    staleTime: Infinity,
-    select: (list) => new Map(list.map((p) => [p.id, p])),
   });
 }
 
@@ -292,6 +337,14 @@ export function useChangeStatus() {
   });
 }
 
+export function useDeleteReferral() {
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: (vars: { id: string; actorId: string }) => data.referrals.deleteReferral(vars.id, vars.actorId),
+    onSuccess: invalidate,
+  });
+}
+
 export function useSetAgeGroupOverride() {
   const invalidate = useInvalidateReferralWorld();
   return useMutation({
@@ -304,10 +357,15 @@ export function useSetAgeGroupOverride() {
 export function useAddAttachment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { referralId: string; file: { fileName: string; sizeBytes: number; mimeType: string; storagePath: string }; actorId: string }) =>
+    mutationFn: (vars: { referralId: string; file: NewAttachment; actorId: string }) =>
       data.referrals.addAttachment(vars.referralId, vars.file, vars.actorId),
     onSuccess: (_result, vars) => qc.invalidateQueries({ queryKey: queryKeys.attachments(vars.referralId) }),
   });
+}
+
+/** Gets a short lived link for an attachment. Resolves to null when there is no file to open. */
+export function useAttachmentLink() {
+  return useMutation({ mutationFn: (attachment: Attachment) => data.referrals.attachmentUrl(attachment) });
 }
 
 export function useRemoveAttachment() {
@@ -327,12 +385,19 @@ export function useLogContact() {
   });
 }
 
-export function useSendSms() {
+/** Sends one text now and waits for Coax. Refreshes the queue, contacts and texts whatever the outcome, so a failed or unknown text shows. */
+export function useSendNow() {
   const qc = useQueryClient();
+  const invalidate = useInvalidateReferralWorld();
   return useMutation({
-    mutationFn: (vars: { input: SendSmsInput; actorId: string }) => data.sms.send(vars.input, vars.actorId),
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.sms }), qc.invalidateQueries({ queryKey: ['audit'] })]),
+    mutationFn: (request: SendNowRequest) => data.sms.sendNow(request),
+    onSettled: () => Promise.all([invalidate(), qc.invalidateQueries({ queryKey: queryKeys.sms })]),
   });
+}
+
+/** The due Coax texts in a selection, and the rows skipped with a reason. Sends nothing. */
+export function useDuePlan() {
+  return useMutation({ mutationFn: (selection: BatchSelection) => data.sms.duePlan(selection) });
 }
 
 export function useResendSms() {
@@ -352,19 +417,22 @@ export function useResolveSmsReview() {
   });
 }
 
+/** Flags replies read for everyone. Quiet: a failure only means the reply still shows as unread. */
+export function useMarkSmsRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ids: string[]) => data.sms.markRead(ids),
+    onSuccess: (changed) => {
+      if (changed > 0) void qc.invalidateQueries({ queryKey: queryKeys.sms });
+    },
+  });
+}
+
 export function useLinkInbound() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (vars: { messageId: string; referralId: string; actorId: string }) =>
       data.sms.linkInbound(vars.messageId, vars.referralId, vars.actorId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sms }),
-  });
-}
-
-export function useSimulateSms() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (vars: { input: SimulateSmsInput; actorId: string }) => data.sms.simulate(vars.input, vars.actorId),
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.sms }),
   });
 }
@@ -390,6 +458,30 @@ export function useCommitImport() {
   });
 }
 
+export function useCommitMaster() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: (vars: { load: MasterLoad; onProgress?: (p: MasterLoadProgress) => void }) => data.imports.commitMaster(vars.load, vars.onProgress),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: queryKeys.imports });
+      await invalidate();
+    },
+  });
+}
+
+export function useLinkReferrers() {
+  const qc = useQueryClient();
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: () => data.imports.linkReferrers(),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['audit'] });
+      await invalidate();
+    },
+  });
+}
+
 export function useRollbackImport() {
   const qc = useQueryClient();
   const invalidate = useInvalidateReferralWorld();
@@ -410,12 +502,87 @@ export function useUpdateSettings() {
   });
 }
 
-export function useUpdateStaff() {
+/** User changes take effect on the server at once. The actor is the caller's own token, so no actorId is passed. */
+export function useSetUserRole() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (vars: { id: string; patch: Parameters<typeof data.staff.update>[1]; actorId: string }) =>
-      data.staff.update(vars.id, vars.patch, vars.actorId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.staff }),
+    mutationFn: (vars: { userId: string; role: StaffRole }) => data.users.setRole(vars.userId, vars.role),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
+/** Domains that may register, for Settings, Users. The server refuses anyone without users.manage. */
+export function useRegistrationDomains(enabled = true) {
+  return useQuery({ queryKey: queryKeys.registrationDomains, queryFn: () => data.users.registrationDomains(), enabled });
+}
+
+export function useAddRegistrationDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (domain: string) => data.users.addRegistrationDomain(domain),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.registrationDomains }),
+  });
+}
+
+export function useRemoveRegistrationDomain() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (domain: string) => data.users.removeRegistrationDomain(domain),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.registrationDomains }),
+  });
+}
+
+export function useSetRolePermissions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { role: StaffRole; permissions: string[] }) => data.users.setRolePermissions(vars.role, vars.permissions),
+    // Refetch the grid and the role list (counts). Users are included because the key is shared.
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.users }),
+  });
+}
+
+/** People and the staff list (pickers, queue owners, import mapping) are one table now, so both caches refresh. */
+function useRefreshPeople() {
+  const qc = useQueryClient();
+  return () => Promise.all([qc.invalidateQueries({ queryKey: queryKeys.users }), qc.invalidateQueries({ queryKey: queryKeys.staff }), qc.invalidateQueries({ queryKey: queryKeys.lookups })]);
+}
+
+export function useSetUserStatus() {
+  const refresh = useRefreshPeople();
+  return useMutation({
+    mutationFn: (vars: { userId: string; status: AppUserStatus }) => data.users.setStatus(vars.userId, vars.status),
+    onSuccess: refresh,
+  });
+}
+
+/** Open referrals assigned to a person, asked when the delete dialog opens. Never cached: it must be current. */
+export function useUserDeleteCheck(userId: string | null) {
+  return useQuery({
+    queryKey: [...queryKeys.users, 'deleteCheck', userId] as const,
+    queryFn: () => data.users.deleteCheck(userId as string),
+    enabled: !!userId,
+    gcTime: 0,
+  });
+}
+
+export function useDeleteUser() {
+  const refresh = useRefreshPeople();
+  return useMutation({ mutationFn: (userId: string) => data.users.delete(userId), onSuccess: refresh });
+}
+
+export function useCreateUser() {
+  const refresh = useRefreshPeople();
+  return useMutation({
+    mutationFn: (vars: Parameters<typeof data.users.create>[0]) => data.users.create(vars),
+    onSuccess: refresh,
+  });
+}
+
+export function useUpdateUser() {
+  const refresh = useRefreshPeople();
+  return useMutation({
+    mutationFn: (vars: { id: string; patch: Parameters<typeof data.users.update>[1] }) => data.users.update(vars.id, vars.patch),
+    onSuccess: refresh,
   });
 }
 
@@ -458,5 +625,77 @@ export function useCreateBooked() {
   return useMutation({
     mutationFn: (vars: { input: NewReferral; booking: BookedAtReceipt; actorId: string }) => data.referrals.createBooked(vars.input, vars.booking, vars.actorId),
     onSuccess: invalidate,
+  });
+}
+
+/* ---------- detail edits, referrer and practice maintenance, batch actions ---------- */
+
+export function useUpdateReferralDetails() {
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: (vars: { id: string; patch: ReferralDetailsPatch; actorId: string }) => data.referrals.updateDetails(vars.id, vars.patch, vars.actorId),
+    onSuccess: invalidate,
+  });
+}
+
+/** Batch action over a selection. Invalidates the queue, lists, counts and contacts when rows change (not on a dry run). */
+export function useBatchReferrals() {
+  const invalidate = useInvalidateReferralWorld();
+  return useMutation({
+    mutationFn: (vars: { request: BatchRequest; actorId: string }) => data.referrals.batch(vars.request, vars.actorId),
+    onSuccess: (_result, vars) => (vars.request.dryRun ? undefined : invalidate()),
+  });
+}
+
+export function useCreateReferrer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { input: ReferrerInput; actorId: string }) => data.referrers.create(vars.input, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.referrers }),
+  });
+}
+
+export function useUpdateReferrer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; patch: ReferrerPatch; actorId: string }) => data.referrers.update(vars.id, vars.patch, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.referrers }),
+  });
+}
+
+export function useCreatePractice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { input: PracticeInput; actorId: string }) => data.referrers.createPractice(vars.input, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.referrers }),
+  });
+}
+
+export function useUpdatePractice() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (vars: { id: string; patch: Partial<PracticeInput>; actorId: string }) => data.referrers.updatePractice(vars.id, vars.patch, vars.actorId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.referrers }),
+  });
+}
+
+/** Practice typeahead. Only runs with two or more characters. */
+export function usePracticeSearch(q: string) {
+  const term = q.trim();
+  return useQuery({
+    queryKey: ['referrers', 'practiceSearch', term] as const,
+    queryFn: () => data.referrers.searchPractices(term, 20),
+    enabled: term.length >= 2,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Dry run of a batch: eligible count, rendered samples and skipped rows, with nothing written. */
+export function useBatchPreview(request: BatchRequest | null, actorId: string) {
+  return useQuery({
+    queryKey: ['referrals', 'batchPreview', request, actorId] as const,
+    queryFn: () => data.referrals.batch({ ...(request as BatchRequest), dryRun: true }, actorId),
+    enabled: !!request,
+    placeholderData: keepPreviousData,
   });
 }

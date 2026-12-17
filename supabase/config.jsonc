@@ -1,0 +1,69 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Ethos Referrals: Supabase project configuration for the single production project (Referral).
+  //
+  // This file is deliberately MINIMAL. `supabase config push` changes only the properties declared here and
+  // leaves everything else alone, so declaring a default we do not manage would overwrite a live setting.
+  // `supabase init` writes a full local development file whose defaults are wrong for production
+  // (for example email confirmation off). Preview every change with `supabase config diff` before a push.
+  //
+  // There is no local Supabase stack for this project (no Docker): everything is deployed to the one
+  // production project with the CLI. See supabase/README.md.
+  "project_id": "referral",
+
+  "api": {
+    "enabled": true,
+    // The browser can only reach functions in `api`. Tables in `public` are not published at all.
+    // `internal` holds the functions the Edge Functions call, and only service_role can use it.
+    "schemas": ["api", "internal"],
+    // Hard cap on rows per response. Our list functions also clamp to 1,000 themselves.
+    "max_rows": 1000
+  },
+
+  "auth": {
+    "enabled": true,
+    // The staff app. During Phase 1 the Admin registers from `npm run dev`, so this is localhost.
+    // At go live it becomes the deployed staff app address (see supabase/README.md "Go live").
+    "site_url": "http://localhost:5173",
+    // Exact URLs (or ** patterns) the auth emails may redirect to.
+    "additional_redirect_urls": ["http://localhost:5173/**", "https://ethos-referrals.trusenta.workers.dev/**"],
+    "jwt_expiry": 3600,
+    "enable_signup": true,
+    "enable_anonymous_sign_ins": false,
+    "enable_manual_linking": false,
+    "minimum_password_length": 12,
+    "password_requirements": "letters_digits",
+
+    "email": {
+      "enabled": true,
+      // Confirmation stays ON. With it off anyone could register a fake @ethosorthodontics.com.au address.
+      "enable_confirmations": true,
+      "double_confirm_changes": true,
+      "secure_password_change": true,
+      "max_frequency": "60s"
+    },
+
+    "sms": { "enabled": false },
+
+    // Registration rule: the first user (any domain) becomes Admin, then only the allowed domain.
+    // The hook gives a friendly message. The trigger on auth.users enforces the same rule if the hook is off.
+    "hook": {
+      "before_user_created": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/hook_before_user_created"
+      }
+    }
+  },
+
+  // Every function checks its own caller (user token, service key, Turnstile or HMAC), so the platform
+  // JWT check is off. The newer JWT signing keys are not verified by the legacy platform check.
+  "functions": {
+    "admin-set-user-status": { "verify_jwt": false },
+    "public-referral-submit": { "verify_jwt": false },
+    "coax-send": { "verify_jwt": false },
+    "coax-sync-locations": { "verify_jwt": false },
+    "coax-poll-enquiries": { "verify_jwt": false },
+    "coax-webhook": { "verify_jwt": false },
+    "sms-send-now": { "verify_jwt": false }
+  }
+}

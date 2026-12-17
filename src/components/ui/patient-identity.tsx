@@ -1,4 +1,4 @@
-import { AGE_GROUP_LABELS, formatAuMobile, formatAuDate, maskPhone, digitsOnly, type AgeGroup } from '@/domain';
+import { AGE_GROUP_LABELS, formatAuMobile, formatDate, maskPhone, digitsOnly, type AgeGroup } from '@/domain';
 import { cn } from '@/lib/utils';
 import { ICONS } from './icons';
 import { UrgentBadge } from './badges';
@@ -37,6 +37,8 @@ export function PatientIdentity({
   className,
 }: PatientIdentityProps) {
   const name = `${firstName} ${lastName}`.trim() || 'Name not entered';
+  // Lists read "Last, First", as in the Excel tracker. Detail screens keep "First Last".
+  const listName = [lastName.trim(), firstName.trim()].filter(Boolean).join(', ') || 'Name not entered';
   const digits = digitsOnly(phone);
   const telHref = digits ? `tel:+61${digits.slice(1)}` : null;
   const phoneText = masked ? maskPhone(phone) : formatAuMobile(phone);
@@ -46,14 +48,14 @@ export function PatientIdentity({
     return (
       <div className={cn('flex min-w-0 flex-col', className)}>
         <span className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium text-ink">{name}</span>
+          <span className="truncate font-medium text-ink">{listName}</span>
           {urgent ? <ICONS.flag size={16} strokeWidth={1.5} aria-label="Urgent" className="shrink-0 text-danger" /> : null}
           {possibleDuplicate ? (
             <span className="shrink-0 text-sm text-warn-fg">Possible duplicate</span>
           ) : null}
         </span>
         <span className="tabular truncate text-sm text-ink-muted">
-          {dob ? formatAuDate(dob) : 'DOB not set'} · {ageGroup ?? '-'} · {phoneText || 'No phone'}
+          {dob ? formatDate(dob) : 'DOB not set'} · {ageGroup ?? '-'} · {phoneText || 'No phone'}
         </span>
       </div>
     );
@@ -74,10 +76,10 @@ export function PatientIdentity({
       <dl className="tabular flex flex-wrap gap-x-5 gap-y-1 text-base text-ink">
         <div className="flex gap-1.5">
           <dt className="text-ink-muted">DOB</dt>
-          <dd>{dob ? formatAuDate(dob) : 'Not set'}</dd>
+          <dd>{dob ? formatDate(dob) : 'Not set'}</dd>
         </div>
         <div className="flex gap-1.5">
-          <dt className="text-ink-muted">Age group</dt>
+          <dt className="text-ink-muted">Age</dt>
           <dd>{ageLabel}</dd>
         </div>
         <div className="flex gap-1.5">

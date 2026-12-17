@@ -1,93 +1,107 @@
 /**
- * Supabase adapter stub. Typed to the same DataRepository contract as the mock, so switching
- * VITE_DATA_ADAPTER=supabase needs no UI change once implemented. Every method throws until then.
- * Planned: migrations 0001 to 0003 in supabase/, RLS per plan, Edge Functions for public submit and Coax.
+ * Supabase adapter. Typed to the DataRepository contract.
+ * Done: users and roles (Phase 1); lookups, staff, settings, text templates and the audit list (Phase 2a, ./reference.ts);
+ * referrers, practices, Edge history and referrer notices (Phase 2b, ./referrers.ts);
+ * referrals, the contact log and attachments (Phase 2c, ./referrals.ts); the texts (./messages.ts); the tracker import (./imports.ts);
+ * the dashboard (./dashboard.ts). Every method of DataRepository is implemented here, and the type checker keeps it that way.
+ * Everything runs on the server: each call is one function in the `api` schema (src/lib/supabase.ts), and the
+ * database decides what the signed in user may see or do. Nothing here filters or checks rights in the browser.
  */
-import type { DataRepository } from '@/data/repository';
+import type { DataRepository, Page, RegistrationDomain, UserQuery } from '@/data/repository';
+import { AppUserSchema, RolesMatrixSchema, type AppUser, type RoleInfo } from '@/domain';
+import { getSupabase, rpc, toUserError } from '@/lib/supabase';
+import { audit, lookups, settings, smsTemplates, staff } from './reference';
+import { smsActions, smsList } from './messages';
+import { contacts, referrals } from './referrals';
+import { dashboard } from './dashboard';
+import { imports, matchNames } from './imports';
+import { referrers } from './referrers';
 
-function notImplemented(method: string): never {
-  throw new Error(`Supabase adapter not implemented: ${method}`);
+async function listUsers(query: UserQuery): Promise<Page<AppUser>> {
+  const res = await rpc<{ items: unknown[]; total: number; offset: number; limit: number }>('users_list', {
+    p_query: {
+      search: query.search,
+      role: query.role,
+      status: query.status,
+      sort: query.orderBy?.field,
+      desc: query.orderBy?.desc,
+      offset: query.offset,
+      limit: query.limit,
+    },
+  });
+  return { items: res.items.map((i) => AppUserSchema.parse(i)), total: res.total, offset: res.offset, limit: res.limit };
+}
+
+/**
+ * Deactivating also bans the sign in on the auth side, which only the service role may do, so that step runs in the
+ * admin-set-user-status Edge Function. The function checks the caller's rights itself and writes the profile change.
+ */
+async function setUserStatus(userId: string, status: 'active' | 'deactivated'): Promise<{ warning?: string }> {
+  const { data, error } = await getSupabase().functions.invoke<{ warning?: string }>('admin-set-user-status', {
+    body: { userId, status },
+  });
+  if (error) {
+    // A non 2xx answer carries our plain message in the response body.
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      const body = (await ctx.json().catch(() => null)) as { error?: string } | null;
+      if (body?.error) throw new Error(body.error);
+    }
+    throw toUserError(null, 'Could not change that account. Please try again.');
+  }
+  return { warning: data?.warning };
 }
 
 export function createSupabaseRepository(): DataRepository {
   return {
-    referrals: {
-      list: async () => notImplemented('referrals.list'),
-      queue: async () => notImplemented('referrals.queue'),
-      summary: async () => notImplemented('referrals.summary'),
-      exportCsv: async () => notImplemented('referrals.exportCsv'),
-      possibleDuplicates: async () => notImplemented('referrals.possibleDuplicates'),
-      get: async () => notImplemented('referrals.get'),
-      create: async () => notImplemented('referrals.create'),
-      update: async () => notImplemented('referrals.update'),
-      changeStatus: async () => notImplemented('referrals.changeStatus'),
-      setUrgent: async () => notImplemented('referrals.setUrgent'),
-      createBooked: async () => notImplemented('referrals.createBooked'),
-      setAgeGroupOverride: async () => notImplemented('referrals.setAgeGroupOverride'),
-      listAttachments: async () => notImplemented('referrals.listAttachments'),
-      addAttachment: async () => notImplemented('referrals.addAttachment'),
-      removeAttachment: async () => notImplemented('referrals.removeAttachment'),
+    users: {
+      list: listUsers,
+      registrationDomains: async () => (await rpc<{ items: RegistrationDomain[] }>('registration_domains_list')).items,
+      addRegistrationDomain: async (domain) => {
+        await rpc('registration_domain_add', { p_domain: domain });
+      },
+      removeRegistrationDomain: async (domain) => {
+        await rpc('registration_domain_remove', { p_domain: domain });
+      },
+      roles: async () => (await rpc<{ items: RoleInfo[] }>('roles_list')).items,
+      rolesMatrix: async () => RolesMatrixSchema.parse(await rpc<unknown>('roles_matrix')),
+      setRolePermissions: async (role, permissions) => {
+        await rpc('role_permissions_set', { p_role: role, p_permissions: permissions });
+      },
+      setRole: async (userId, role) => {
+        await rpc('user_set_role', { p_user: userId, p_role: role });
+      },
+      setStatus: setUserStatus,
+      deleteCheck: (userId) => rpc<number>('user_delete_check', { p_user: userId }),
+      delete: async (userId) => {
+        await rpc('user_delete', { p_user: userId });
+      },
+      create: async (input) => {
+        await rpc('users_create', { p_first_name: input.firstName, p_last_name: input.lastName, p_email: input.email, p_role: input.role, p_initials: input.initials || null });
+      },
+      update: async (id, patch) => {
+        await rpc('users_update', { p_id: id, p_patch: patch });
+      },
     },
-    contacts: {
-      list: async () => notImplemented('contacts.list'),
-      listAll: async () => notImplemented('contacts.listAll'),
-      log: async () => notImplemented('contacts.log'),
-    },
+    referrals,
+    contacts,
     sms: {
-      templates: async () => notImplemented('sms.templates'),
-      saveTemplate: async () => notImplemented('sms.saveTemplate'),
-      list: async () => notImplemented('sms.list'),
-      send: async () => notImplemented('sms.send'),
-      resend: async () => notImplemented('sms.resend'),
-      resolveReview: async () => notImplemented('sms.resolveReview'),
-      linkInbound: async () => notImplemented('sms.linkInbound'),
-      simulate: async () => notImplemented('sms.simulate'),
+      templates: smsTemplates.list,
+      saveTemplate: smsTemplates.save,
+      createTemplate: (input) => smsTemplates.create(input),
+      deleteTemplate: (key) => smsTemplates.remove(key),
+      list: smsList,
+      ...smsActions,
     },
     referrers: {
-      search: async () => notImplemented('referrers.search'),
-      list: async () => notImplemented('referrers.list'),
-      get: async () => notImplemented('referrers.get'),
-      history: async () => notImplemented('referrers.history'),
-      referrals: async () => notImplemented('referrers.referrals'),
-      listNotifications: async () => notImplemented('referrers.listNotifications'),
-      createNotification: async () => notImplemented('referrers.createNotification'),
-      updateNotification: async () => notImplemented('referrers.updateNotification'),
-      practice: async () => notImplemented('referrers.practice'),
-      practices: async () => notImplemented('referrers.practices'),
-      historyPage: async () => notImplemented('referrers.historyPage'),
-      historyStats: async () => notImplemented('referrers.historyStats'),
-      existingIds: async () => notImplemented('referrers.existingIds'),
-      matchNames: async () => notImplemented('referrers.matchNames'),
-      noticesPage: async () => notImplemented('referrers.noticesPage'),
-      types: async () => notImplemented('referrers.types'),
+      ...referrers,
+      matchNames,
     },
-    lookups: {
-      get: async () => notImplemented('lookups.get'),
-      update: async () => notImplemented('lookups.update'),
-    },
-    staff: {
-      list: async () => notImplemented('staff.list'),
-      update: async () => notImplemented('staff.update'),
-    },
-    imports: {
-      stage: async () => notImplemented('imports.stage'),
-      listBatches: async () => notImplemented('imports.listBatches'),
-      listRows: async () => notImplemented('imports.listRows'),
-      commit: async () => notImplemented('imports.commit'),
-      rollback: async () => notImplemented('imports.rollback'),
-    },
-    settings: {
-      get: async () => notImplemented('settings.get'),
-      update: async () => notImplemented('settings.update'),
-    },
-    audit: {
-      list: async () => notImplemented('audit.list'),
-    },
-    // Dashboard aggregates. In Supabase this is one SQL function (rpc 'dashboard_metrics'), not a client-side
-    // calculation: the database runs every KPI over the full table and returns only the aggregates.
-    // Sketch: supabase/migrations/0003_views.sql (not applied yet).
-    dashboard: {
-      metrics: async () => notImplemented('dashboard.metrics'),
-    },
+    lookups,
+    staff,
+    imports,
+    settings,
+    audit,
+    dashboard,
   };
 }

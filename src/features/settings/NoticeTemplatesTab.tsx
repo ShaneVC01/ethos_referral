@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_NOTICE_TEMPLATES, NOTICE_TOKENS, noticeTemplatesOf, type NoticeTemplate } from '@/domain';
 import { useAuth } from '@/app/auth';
+import { SaveBar } from '@/components/ui/save-bar';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Textarea } from '@/components/ui/forms';
 import { Panel, Skeleton } from '@/components/ui/surfaces';
@@ -67,9 +68,7 @@ function NoticeTemplateEditor({ saved, onDirtyChange }: { saved: NoticeTemplate[
         );
       })}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="primary" icon="check" loading={update.isPending} disabled={!dirty} onClick={() => void save()}>
-          Save referrer emails
-        </Button>
+        <SaveBar dirty={dirty} saving={update.isPending} saveLabel="Save referrer emails" onSave={() => void save()} onDiscard={() => setDrafts(saved.map((t) => ({ ...t })))} />
         <Button variant="ghost" disabled={update.isPending} onClick={() => setDrafts(DEFAULT_NOTICE_TEMPLATES.map((t) => ({ ...t })))}>
           Reset to standard wording
         </Button>

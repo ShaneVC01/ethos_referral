@@ -22,6 +22,7 @@ const toneText: Record<Tone, string> = {
   warning: 'text-warn',
   danger: 'text-danger',
   info: 'text-info',
+  brown: 'text-brown',
 };
 
 /** Unified history for a referral: SMS in and out, calls, notes and status changes. Newest first. */

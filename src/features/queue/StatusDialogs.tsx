@@ -1,49 +1,40 @@
 import { useState } from 'react';
 import { CLOSED_REASON_LABELS, type Referral } from '@/domain';
 import { Button } from '@/components/ui/button';
-import { Checkbox, Field, Input, Textarea } from '@/components/ui/forms';
+import { Checkbox, Field, Textarea } from '@/components/ui/forms';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Dialog } from '@/components/ui/overlays';
 import { notifyError, notifySuccess } from '@/components/ui/toast';
 import { useSessionUser } from './queue-hooks';
 import { clinicDay } from './queue-model';
-import { useChangeStatus, useDemoNow } from '@/data/hooks';
+import { useChangeStatus, useNow } from '@/data/hooks';
 
-/** Mark booked. Edge stays the system of record, so the Edge patient ID is required. */
+/** Appointment booked. The date is the day the booking was made: today unless it came through another channel. */
 export function BookedDialog({ referral, open, onOpenChange }: { referral: Referral; open: boolean; onOpenChange: (open: boolean) => void }) {
   const user = useSessionUser();
-  const now = useDemoNow();
+  const now = useNow();
   const changeStatus = useChangeStatus();
-  const [edgeId, setEdgeId] = useState('');
-  const [date, setDate] = useState<string | null>(clinicDay(now));
-  const [confirmed, setConfirmed] = useState(false);
-  const [errors, setErrors] = useState<{ edge?: string; date?: string; confirm?: string }>({});
+  const today = clinicDay(now);
+  const receivedDay = clinicDay(referral.receivedAt);
+  const [date, setDate] = useState<string | null>(today);
+  const [error, setError] = useState<string | undefined>();
 
   const submit = async () => {
-    const next: { edge?: string; date?: string; confirm?: string } = {};
-    if (!edgeId.trim()) next.edge = 'Enter the Edge patient ID before marking this referral booked.';
-    if (!confirmed) next.confirm = 'Confirm the clinic and orthodontist in Edge before recording the booking.';
-    if (!date) next.date = 'Choose the booking date, as DD/MM/YYYY.';
-    setErrors(next);
-    if (next.edge) {
-      document.getElementById('booked-edge')?.focus();
-      return;
-    }
-    if (next.date) {
-      document.getElementById('booked-date')?.focus();
-      return;
-    }
-    if (!user || !date) return;
+    if (!date) return setError('Choose the day the booking was made, as DD/MM/YYYY.');
+    if (date < receivedDay) return setError('The booking date cannot be before the referral was received.');
+    if (date > today) return setError('The booking date cannot be in the future.');
+    if (!user) return;
     try {
+      // Today stays unset so the server stamps the moment. An earlier day is the booking made another way.
       await changeStatus.mutateAsync({
         id: referral.id,
-        input: { status: 'booked', edgePatientId: edgeId.trim(), bookedAt: new Date(`${date}T09:00:00+10:00`).toISOString() },
+        input: { status: 'booked', bookedAt: date === today ? undefined : new Date(`${date}T09:00:00+10:00`).toISOString() },
         actorId: user.id,
       });
-      notifySuccess('Marked booked in Edge');
+      notifySuccess('Appointment booked');
       onOpenChange(false);
-    } catch (error) {
-      notifyError(error instanceof Error ? error.message : 'The referral could not be marked booked.');
+    } catch (e) {
+      notifyError(e instanceof Error ? e.message : 'The referral could not be marked booked.');
     }
   };
 
@@ -51,26 +42,22 @@ export function BookedDialog({ referral, open, onOpenChange }: { referral: Refer
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Mark booked"
-      description="Book in Edge first, then record it here. The cadence stops and the referral closes as booked."
+      title="Appointment booked"
+      description="The cadence stops and the referral closes as booked. The change is recorded in the Audit tab with your name and the time."
       footer={
         <>
           <Button variant="secondary" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button variant="primary" icon="check" loading={changeStatus.isPending} onClick={() => void submit()}>
-            Mark booked
+            Appointment booked
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-5">
-        <Field label="Edge patient ID" error={errors.edge} required hint="Copy it from Edge exactly as shown.">
-          <Input id="booked-edge" inputMode="numeric" autoComplete="off" value={edgeId} onChange={(e) => setEdgeId(e.target.value)} />
-        </Field>
-        <Checkbox id="booked-confirm" checked={confirmed} onCheckedChange={(v) => setConfirmed(v)} label="Clinic and orthodontist are confirmed in Edge" invalid={!!errors.confirm} />
-        {errors.confirm ? <p className="text-sm text-danger">{errors.confirm}</p> : null}
-        <DatePicker id="booked-date" label="Booking date" value={date} max={clinicDay(now)} onChange={setDate} invalid={!!errors.date} errorText={errors.date} />
+      <div className="flex flex-col gap-2">
+        <DatePicker id="booked-date" label="Booking made on" value={date} min={receivedDay} max={today} onChange={(v) => { setDate(v); setError(undefined); }} invalid={!!error} errorText={error} />
+        <p className="text-sm text-ink-muted">Today unless it was booked earlier, for example through another channel.</p>
       </div>
     </Dialog>
   );

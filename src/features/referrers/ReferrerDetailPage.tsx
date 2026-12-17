@@ -8,12 +8,13 @@ import { SortSheet } from '@/components/ui/list-controls';
 import { PageHeader } from '@/components/ui/page-header';
 import { PatientIdentity } from '@/components/ui/patient-identity';
 import { EmptyState, KeyValue, Panel, Skeleton } from '@/components/ui/surfaces';
-import { useDemoNow, useLookups, useNoticesPage, usePractice, useReferrer, useReferrerHistoryPage, useReferrerHistoryStats, useReferrals, useSettings } from '@/data/hooks';
+import { useNow, useLookups, useNoticesPage, usePractice, useReferrer, useReferrerHistoryPage, useReferrerHistoryStats, useReferrals, useSettings } from '@/data/hooks';
 import { PAGE_SIZE, type HistorySortField, type ReferralRow, type ReferralSortField } from '@/data/repository';
 import { useServerList } from '@/data/use-server-list';
-import { CLOSED_REASON_LABELS, NOTICE_KIND_LABELS, digitsOnly, formatAuDate, formatAuMobile, formatDateTime, formatDue, nextAction, deriveAgeGroup, type ReferrerHistory } from '@/domain';
+import { CLOSED_REASON_LABELS, NOTICE_KIND_LABELS, digitsOnly, formatDate, formatAuMobile, formatDateTime, formatDue, nextAction, deriveAgeGroup, type ReferrerHistory } from '@/domain';
 import { clinicName } from '@/features/intake/intakeModel';
 import { SegmentBadge } from './ReferrersPage';
+import { PracticeFormSheet, ReferrerFormSheet } from './ReferrerForm';
 import { financialYearStart, fyLabel, formatMonths, monthsSince, formatRate, conversionRate } from './referrerStats';
 
 /**
@@ -24,7 +25,7 @@ import { financialYearStart, fyLabel, formatMonths, monthsSince, formatRate, con
 export function ReferrerDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const now = useDemoNow();
+  const now = useNow();
   const referrer = useReferrer(id);
   // FY summary counts come from a server aggregate, so no history rows are downloaded for them.
   const historyStats = useReferrerHistoryStats(id);
@@ -70,7 +71,7 @@ export function ReferrerDetailPage() {
       header: 'Received',
       size: 120,
       meta: { sortField: 'receivedAt' satisfies ReferralSortField },
-      cell: ({ row }) => <span className="tabular">{formatAuDate(row.original.receivedAt)}</span>,
+      cell: ({ row }) => <span className="tabular">{formatDate(row.original.receivedAt)}</span>,
     },
     {
       id: 'status',
@@ -81,13 +82,13 @@ export function ReferrerDetailPage() {
     },
     {
       id: 'next',
-      header: 'Next step',
+      header: 'Action',
       meta: { sortField: 'nextActionAt' satisfies ReferralSortField },
       cell: ({ row }) => {
         const x = row.original;
         if (x.closedReason) return <span className="text-ink-muted">{CLOSED_REASON_LABELS[x.closedReason]}</span>;
         const next = cadence ? nextAction(x, cadence, now) : null;
-        return <span className={next?.overdue ? 'font-medium text-danger' : 'text-ink'}>{next?.label ?? 'No step due'}</span>;
+        return <span className={next?.overdue ? 'font-medium text-danger' : 'text-ink'}>{next?.label ?? 'No action due'}</span>;
       },
     },
   ];
@@ -99,7 +100,7 @@ export function ReferrerDetailPage() {
       header: 'Received',
       size: 120,
       meta: { sortField: 'receivedOn' satisfies HistorySortField },
-      cell: ({ row }) => <span className="tabular">{formatAuDate(row.original.receivedOn)}</span>,
+      cell: ({ row }) => <span className="tabular">{formatDate(row.original.receivedOn)}</span>,
     },
     {
       id: 'edge',
@@ -147,6 +148,8 @@ export function ReferrerDetailPage() {
   const historyPage = useReferrerHistoryPage(id, { orderBy: historyList.orderBy, offset: historyList.offset, limit: historyList.limit });
   const [referralSortOpen, setReferralSortOpen] = useState(false);
   const [historySortOpen, setHistorySortOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [practiceOpen, setPracticeOpen] = useState(false);
 
   if (referrer.isLoading) {
     return (
@@ -191,7 +194,7 @@ export function ReferrerDetailPage() {
     { label: `${fyLabel(financialYearStart(now.toISOString()))} YTD`, value: String(r.fyReferrals), sub: 'Referrals this year' },
     { label: 'Total referrals', value: r.totalReferrals.toLocaleString('en-AU'), sub: 'All recorded' },
     { label: 'Conversion rate', value: formatRate(conversion), sub: `${r.totalStarted} started treatment` },
-    { label: 'Since last referral', value: formatMonths(sinceLast), sub: r.lastReferralAt ? formatAuDate(r.lastReferralAt) : 'None recorded' },
+    { label: 'Since last referral', value: formatMonths(sinceLast), sub: r.lastReferralAt ? formatDate(r.lastReferralAt) : 'None recorded' },
   ];
 
   return (
@@ -201,11 +204,19 @@ export function ReferrerDetailPage() {
         back={{ to: '/referrers', label: 'Referrers' }}
         description={[r.type, practice.data?.name].filter(Boolean).join(', ') || undefined}
         actions={
-          <Button icon="plus" onClick={() => navigate(`/referrals/new?referrer=${encodeURIComponent(r.id)}`)}>
-            New referral from this referrer
-          </Button>
+          <>
+            <Button variant="secondary" icon="edit" onClick={() => setEditOpen(true)}>
+              Edit referrer
+            </Button>
+            <Button icon="plus" onClick={() => navigate(`/referrals/new?referrer=${encodeURIComponent(r.id)}`)}>
+              New referral from this referrer
+            </Button>
+          </>
         }
       />
+
+      <ReferrerFormSheet open={editOpen} onOpenChange={setEditOpen} referrer={r} />
+      {r.practiceId ? <PracticeFormSheet open={practiceOpen} onOpenChange={setPracticeOpen} practice={practice.data ?? null} /> : null}
 
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-panel border border-line bg-line-subtle sm:grid-cols-5" aria-label="Referrer statistics">
         {stats.map((s) => (
@@ -218,11 +229,25 @@ export function ReferrerDetailPage() {
       </dl>
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
-        <Panel title="Contact">
+        <Panel
+          title="Contact"
+          actions={
+            r.practiceId ? (
+              <Button variant="ghost" size="sm" icon="edit" onClick={() => setPracticeOpen(true)}>
+                Edit practice
+              </Button>
+            ) : (
+              <Button variant="ghost" size="sm" icon="plus" onClick={() => setEditOpen(true)}>
+                Link a practice
+              </Button>
+            )
+          }
+        >
           <KeyValue
             items={[
               { label: 'Practice', value: practice.data?.name ?? (r.practiceId ? 'Loading practice' : 'Not linked') },
               { label: 'Suburb', value: practice.data?.suburb ?? r.address ?? 'Not set' },
+              ...(practice.data?.segment ? [{ label: 'Practice status', value: practice.data.segment }] : []),
               {
                 label: 'Phone',
                 value: phoneDigits ? (
@@ -366,7 +391,7 @@ export function ReferrerDetailPage() {
               renderCard={(h) => (
                 <div className="flex flex-col gap-1">
                   <p className="tabular text-base text-ink">
-                    {formatAuDate(h.receivedOn)}, Edge {h.edgePatientRef ?? 'not recorded'}
+                    {formatDate(h.receivedOn)}, Edge {h.edgePatientRef ?? 'not recorded'}
                   </p>
                   <p className="text-sm text-ink-muted">
                     {clinicName(lookups.data, h.clinicId) ?? 'Clinic not recorded'}, {h.booked ? 'booked' : 'not booked'}

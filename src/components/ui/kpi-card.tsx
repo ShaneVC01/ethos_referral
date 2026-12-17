@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-export type SoftTone = 'neutral' | 'accent' | 'danger' | 'warning' | 'info' | 'success';
+export type SoftTone = 'neutral' | 'accent' | 'danger' | 'warning' | 'info' | 'success' | 'brown';
 
 /** Number colour per tone. Each is at least 4.5:1 on white (see DESIGN.md, palette v2). */
 export const KPI_NUMBER_TONE: Record<SoftTone, string> = {
@@ -10,6 +10,7 @@ export const KPI_NUMBER_TONE: Record<SoftTone, string> = {
   warning: 'text-warn',
   info: 'text-info',
   success: 'text-ok',
+  brown: 'text-brown',
 };
 
 export interface KpiCardProps {

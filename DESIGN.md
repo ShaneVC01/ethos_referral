@@ -23,8 +23,9 @@ Mode: **Operate** (staff app) and **Operate with brand presence** (public form).
 | Primary, selection, focus (`accent`) | `#0F7A6A` | `#5CC2AE` | 5.2:1 with white text |
 | Mint tint (`accent-subtle`) | `#DDF3EE` | `#173B36` | teal text on mint 4.5:1 |
 | Current progress, today (`amber`, `warn`) | `#B7791F` (segment), `#8A5A00` (text) | `#E8B04A`, `#F2C15A` | text 5.9:1 |
-| Overdue, failed, do not contact (`danger`, `danger-bg`) | `#B42318` on `#FDE8E6` | `#FF8A7F` | 5.6:1 on the tint |
-| Done (`ok`, `ok-bg`) | `#1E7F55` on `#E3F4EC` | `#6FC39A` | 4.9:1 |
+| Overdue, failed, urgent (`danger`, `danger-bg`) | `#B42318` on `#FDE8E6` | `#FF8A7F` | 5.6:1 on the tint |
+| Done, to call us (`ok`, `ok-bg`) | `#1B7650` on `#E3F4EC` | `#6FC39A` | 4.9:1 |
+| Do not contact (`brown`, `brown-bg`) | `#6B4226` on `#EFE2D5` | `#DDB48F` | 6.8:1 |
 
 The Ethos grey wordmark sits in a white chip on the dark top bar, so the logo keeps its own colours.
 
@@ -48,13 +49,16 @@ The Ethos grey wordmark sits in a white chip on the dark top bar, so the logo ke
 | `--color-accent-subtle` | `bg-accent-subtle` | oklch(0.930 0.014 169.2) | #DFEBE6 | Selected row, current nav item | text on it: ink |
 | `--color-accent-fg` | `text-accent-fg` | oklch(1 0 0) | #FFFFFF | Text on accent | 5.3:1 |
 | `--color-focus` | `outline-focus` | oklch(0.524 0.046 170.0) | #4F7366 | Focus ring (2px, 2px offset) | 5.3:1 |
-| `--color-ok` | `text-ok` | oklch(0.530 0.098 159.2) | #2E7D57 | Booked | 5.0:1 on white |
-| `--color-ok-bg` | `bg-ok-bg` | oklch(0.950 0.016 160.6) | #E6F2EB | Booked badge background | |
-| `--color-warn` | `text-warn` | oklch(0.560 0.117 77.5) | #9A6A00 | To call us icon | 4.7:1 on white |
+| `--color-ok` | `text-ok` | oklch(0.530 0.098 159.2) | #1B7650 | To call us | 5.6:1 on white |
+| `--color-ok-bg` | `bg-ok-bg` | oklch(0.950 0.016 160.6) | #E3F4EC | To call us badge and row tint | |
+| `--color-warn` | `text-warn` | oklch(0.560 0.117 77.5) | #8A5A00 | Booked | 5.9:1 on white |
 | `--color-warn-fg` | `text-warn-fg` | oklch(0.473 0.099 77.4) | #7A5300 | Warning text | 6.9:1 on white |
-| `--color-warn-bg` | `bg-warn-bg` | oklch(0.968 0.041 90.2) | #FFF4D6 | Warning badge and banner | |
-| `--color-danger` | `text-danger` | oklch(0.500 0.182 29.5) | #B42318 | Do not contact, urgent, errors | 6.6:1 on white |
-| `--color-danger-bg` | `bg-danger-bg` | oklch(0.948 0.020 25.2) | #FBE9E7 | Danger badge background | |
+| `--color-warn-bg` | `bg-warn-bg` | oklch(0.968 0.041 90.2) | #FFF1CC | Booked badge and row tint, warning banner | |
+| `--color-danger` | `text-danger` | oklch(0.500 0.182 29.5) | #B42318 | Urgent, overdue, errors | 6.6:1 on white |
+| `--color-danger-bg` | `bg-danger-bg` | oklch(0.948 0.020 25.2) | #FDE8E6 | Danger badge background | |
+| `--color-brown` | `text-brown` | | #8A5A2B | Do not contact (solid: numbers, chart marks) | 5.9:1 on white |
+| `--color-brown-fg` | `text-brown-fg` | | #6B4226 | Do not contact badge text | 6.8:1 on its tint |
+| `--color-brown-bg` | `bg-brown-bg` | | #EFE2D5 | Do not contact badge and row tint | |
 | `--color-info` | `text-info` | oklch(0.459 0.030 244.9) | #4A5A68 | New (slate) | 7.1:1 |
 | `--color-info-bg` | `bg-info-bg` | oklch(0.943 0.008 241.7) | #E8EDF1 | New badge background | |
 | `--color-neutral` | `text-neutral` | oklch(0.491 0.013 235.0) | #5A6267 | Unsuccessful and declined | 6.2:1 |
@@ -162,9 +166,9 @@ Every status is icon + label. Colour is never the only signal. Tone maps to the 
 |---|---|---|---|---|
 | Status `new` | New | `dot` (Circle) | info (slate) | Received, no contact yet |
 | Status `contacting` | Contacting | `clock` | accent (sage) | Cadence running |
-| Status `to_call_us` | To call us | `phone` (PhoneIncoming) | warning (amber) | Patient to call the clinic |
-| Status `booked` | Booked | `check` (CircleCheck) | success (green) | Booked in Edge |
-| Status `do_not_contact` | Do not contact | `ban` | danger (red) | Never contact |
+| Status `to_call_us` | To call us | `phone` (PhoneIncoming) | success (green) | Patient to call the clinic |
+| Status `booked` | Booked | `check` (CircleCheck) | warning (yellow) | Booked in Edge |
+| Status `do_not_contact` | Do not contact | `ban` | brown | Never contact |
 | Status `unsuccessful` | Unsuccessful | `x` (CircleX) | neutral (grey) | Closed after final contact |
 | Status `declined` | Declined | `x` | neutral (grey) | Patient or dentist declined |
 | Flag urgent | Urgent | `flag` | danger (red) | The only loud colour in the app |
@@ -176,7 +180,9 @@ Every status is icon + label. Colour is never the only signal. Tone maps to the 
 | SMS `received` | Reply | `reply` | info | Inbound reply, needs triage |
 | Outcome | Labels from the tracker | `message`, `check`, `phone`, `send`, `mail` | neutral or success | Contact outcome |
 
-Use `StatusBadge`, `OutcomeBadge`, `SmsStatusBadge` or `MetaBadge` from `components/ui/badges.tsx`. Do not write new status colours.
+Use `StatusBadge`, `OutcomeBadge`, `SmsStatusBadge` or `MetaBadge` from `components/ui/badges.tsx`. Do not write new status colours. The one exception is brown, added so Do not contact can match the tracker spreadsheet staff came from and red stays for urgent and overdue.
+
+**Row tints.** The All referrals list tints a row for To call us (green), Booked (yellow) and Do not contact (brown), using `statusRowClass()` from `badges.tsx`: the tone's `-bg` colour at half strength, so the badge still reads on its row. Other statuses have no tint. A selected or keyboard active row shows its own state instead. Colour is a second cue only, the badge still carries the icon and label. Dashboards and reports use the solid colour (`ok`, `warn`, `brown`).
 
 ## 9. Layout and navigation
 
@@ -193,14 +199,17 @@ Use `StatusBadge`, `OutcomeBadge`, `SmsStatusBadge` or `MetaBadge` from `compone
 - The sidebar and rail offset the main column (`md:pl-[var(--rail-width)] lg:pl-[var(--sidebar-width)]`).
 - Top bar: 56px, sticky, full width, dark teal (`bar`). Holds the brand chip (white, with the Ethos wordmark) and the product name "Ethos Referrals", a centred search (Ctrl+K), a teal New referral button, the inbox bell with a count (replies to action and failed texts) and the avatar menu. On phones: menu, search, bell and avatar.
 
-### 9.2 Drawer
+### 9.2 Drawer (slide-over panel)
 
-- Used by Today and Referrals at every desktop width. The list keeps the full width. Clicking or pressing Enter on a row opens `ReferralDrawer`.
-- Desktop (1024px and wider): a fixed 520px column on the right. It pushes the list, so nothing overlaps the work.
-- Below 1024px: the drawer covers the screen with its own header, and the close button returns to the list.
-- Escape closes it (unless a dialog or menu is open on top). j, k and Enter keep working on the list while it is open.
-- The drawer has an "Open full page" link to `/referrals/:id/full` for the whole record.
-- There is never an empty detail pane. With nothing selected, the list takes the full width.
+- Used by Today and Referrals at every width. Clicking or pressing Enter on a row opens `ReferralDrawer`, a `Sheet` (`side="right"`, `size="wide"`).
+- The panel slides over the list from the right. The list keeps its full width and does not reflow or re-render its layout.
+- Desktop and tablet: 560 to 720px wide (`clamp(35rem, 46vw, 45rem)`), with a rounded left edge and `shadow-overlay`. A light scrim (ink at 20%) sits behind it. Phones: full width.
+- Motion: slide in 200ms (`--duration-base`), slide out 150ms (`--duration-fast`), `--ease-out`. Defined as `sheet-*` classes in `globals.css`. Reduced motion removes the movement.
+- Focus moves into the panel. Escape, the scrim and the close button close it, and focus returns to the row.
+- While the panel is open, j and k move to the previous or next row and the panel updates in place (no close and reopen).
+- The title is the reference number (for example "Referral REF-2026-000123"). The patient identity sits in the body, never in the title or URL.
+- The header has an "Open full page" link to `/referrals/:id/full` for the whole record. Following it leaves the list.
+- There is never an empty detail pane. With nothing selected, the panel is closed and the list is the whole page.
 
 ### 9.3 Page structure
 
@@ -261,6 +270,14 @@ Every interactive component must provide: default, hover, focus-visible, active,
 
 ## 10.2 Patterns: summary cards, pill filters and tabs
 
+**List filter standard (every list page).** One way to filter, the same everywhere:
+1. **View cards** (`ViewCards`, `ui/view-cards.tsx`) are the one view selector at the top. The first card is "All". Clicking a card filters the list; clicking the active card returns to All. Card counts come from the server and **never change when a card is picked**. They do follow the search and the filter bar, so each card answers "how many of these match my other filters". On phones the row scrolls sideways with no scroll bar.
+2. **No tab strip and no pill row that repeats a card.** Tabs are only for switching between different content (for example the referral detail Overview, Audit and Messages), never for views over one list.
+3. **One filter bar** under the cards: search first (debounced, run on the server), then the page's filters, then active filter chips and **Clear all**. The selected card and the search also show as chips, so Clear all resets the view, the filters and the search. On phones, search stays visible and the filters move into `MobileListControls`.
+4. Picking a card or changing a filter goes back to page 1 and clears the row selection.
+
+Reference pages: Work queue (`TodayPage`) and All referrals (`ReferralsWorkspace`).
+
 These patterns make the work screens easier to scan. They are used on Today and Referrals, and in the referral drawer.
 
 **Summary cards (`KpiCard`)**
@@ -318,6 +335,27 @@ Every screen that lists records in columns follows this pattern. It is not optio
 - Tabs and summary cards stay visible on phones (they are navigation, not filters).
 - How: keep sort state in `useServerList` and pass `list.sorting` and `list.setSorting` to both `DataTable` and `MobileListControls` (`sortOptions={sortOptions(columns)}`), so phone and desktop share one sort. `resultCount` is the server total.
 
+## 10.4 Bulk actions (selection and the batch bar)
+
+Use this pattern on any list where one action applies to many rows (the work queue and All referrals today).
+
+- **Selection** is shared through `SelectionProvider` (`components/ui/batch-selection.tsx`). `useRowSelection` holds the page ids and the "all matching" flag, and clears when the query changes. Row and header checkboxes read the context, so the table's column definitions stay stable.
+- **Row checkbox** is the first column (`RowSelectCheckbox`). The header checkbox selects the page (`PageSelectCheckbox`). On phones the same checkbox sits at the top left of the card.
+- **"Select all N matching"** appears once the page is fully selected and the query has more than one page. It sends the query to the server (`BatchSelection` kind `queue` or `referrals`), not the ids. Above 500 rows the link is replaced by the reason.
+- **The bar** (`BatchBar`) lists the count, "(all matching)" when relevant, the primary actions, More and Clear. Desktop: sticky at the top of the list. Phone: fixed above the bottom navigation (`--bottom-nav-height`), with 44px targets. It is shown only while something is selected.
+- **Confirm** opens `BatchDialog`. It runs a dry run first, so the dialog shows the count that will change, rendered samples for texts, and the skipped rows grouped by reason. Nothing is written until Confirm. A destructive or outward action (texts, close) confirms in the dialog. Owner and to-call changes confirm the same way.
+- **Result** is a toast with the counts, and "View skipped" opens the skipped list. Skipped rows show reasons and reference numbers only.
+- **Not batched:** actions that need an individual reason or Edge ID. List them under More, disabled, with the reason.
+
+## 10.5 Inline editing (record fields)
+
+- A value is a button. One click (or the field's shortcut) turns it into an input (`components/ui/inline-edit.tsx`).
+- Enter or leaving the field saves. Escape cancels. Overlays do not close on Escape while a field is being edited (`inline-edit-state.ts`).
+- Saved changes show "Saved" beside the value for about 1.5 seconds, in the status colour with an icon and a label.
+- Errors appear under the field in the usual error style, and focus stays in the field.
+- Fields with a format (phone, DD/MM/YYYY) format as the user types. Selects save on change. Long text saves on Enter with Ctrl+Enter for new lines.
+- A disabled field shows its reason beside the value. Never disable silently.
+
 ## 11. Interaction rules
 
 - **Confirm inline or in a dialog only when the action is outward or irreversible.** Sending an SMS shows the rendered message, recipient and template before send. Do Not Contact, Declined and Return to referrer require a reason.
@@ -328,10 +366,10 @@ Every screen that lists records in columns follows this pattern. It is not optio
 - **Phone:** tap to call and tap to text on phone numbers. Log outcome opens as a bottom sheet with large targets.
 - **Errors from SMS:** show the cause (invalid number, opted out) and offer "Fix number and resend".
 
-## 12. Public referral form (`refer.html`)
+## 12. Public referral form (`/referral-form`)
 
 - Brand presence: Montserrat 300 lowercase headings, Quicksand body and labels, sage accent, generous whitespace. Matches the Ethos website tone.
-- One column on every size. Multi-step, with a progress line and short steps.
+- One page, one Submit button, no steps. Numbered sections (get started, your details for a practice, patient details, appointment, files, submit) in one column that pairs short fields side by side on wider screens. Choosing "New patient appointment request" or "Referring a patient" reveals the rest. Fields follow the Ethos website form. Errors are listed above Submit and each one jumps to its field.
 - Headings lowercase (`refer a patient`). Body copy is plain sentences. No emoji, no decoration.
 - Use `public/brand/ethos-logo.png` at the top. The page title is generic ("Refer a patient").
 - Inputs follow the same states as the staff app, with 44px targets and correct `inputmode` and `autocomplete`.
@@ -354,7 +392,7 @@ Checklist for every feature agent. Tick each item before you hand back.
 1. Read `PRODUCT.md`, this file and `src/components/README.md`.
 2. Use only the shared components in `src/components/` and the tokens. No raw hex, no new colours, no Lucide imports in feature code (use `ICONS`).
 3. Put the page in your feature folder. Export it from that folder's `index.ts`. Do not edit other folders.
-4. Read data through `src/data/hooks.ts`. Write through the hooks, passing `actorId` from the session (`useAuth`). Never import the mock adapter directly.
+4. Read data through `src/data/hooks.ts`. Write through the hooks, passing `actorId` from the session (`useAuth`). Never call the Supabase client from a component.
 5. Title with `PageHeader`. Use the header pattern from section 9.3.
 6. Layout at 360px, 768px, 1024px and 1280px. Check no horizontal page scroll and that the bottom nav does not cover content (`pb-[var(--bottom-nav-height)]` is already on the shell).
 7. Every interactive element has: default, hover, focus-visible (automatic outline), active, disabled, loading and error where relevant.

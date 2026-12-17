@@ -1,88 +1,72 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { STAFF_ROLES, type StaffRole } from '@/domain';
-import { useStaff } from '@/data/hooks';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { Field, RadioGroup, Select } from '@/components/ui/forms';
+import { Field, Input } from '@/components/ui/forms';
 import { Panel } from '@/components/ui/surfaces';
-import { useAuth, ROLE_LABELS } from './auth';
+import { signInWithPassword } from '@/lib/auth-api';
+import { useAuth } from './auth';
+import { AuthLayout, AuthLoading } from './AuthLayout';
 
-/**
- * Prototype sign-in: pick a staff member and a role. No password yet, so this is not a security boundary.
- * Supabase Auth replaces this screen later.
- */
+/** Staff sign in with their Ethos email and password. */
 export function LoginPage() {
-  const { user, signIn } = useAuth();
-  const staff = useStaff();
-  const navigate = useNavigate();
+  const { status } = useAuth();
   const location = useLocation();
-  const [staffId, setStaffId] = useState<string>('');
-  const [role, setRole] = useState<StaffRole>('agent');
-  const [error, setError] = useState<string | null>(null);
   const from = (location.state as { from?: string } | null)?.from ?? '/';
 
-  if (user) {
-    // Already signed in: go straight to where the user was headed.
-    return <Navigate to={from} replace />;
-  }
+  if (status === 'loading') return <AuthLoading />;
+  // Signed in (or signed in without access, which the guard explains): go where the person was headed.
+  if (status === 'signedIn' || status === 'noAccess') return <Navigate to={from} replace />;
 
-  const submit = (e: FormEvent<HTMLFormElement>) => {
+  return <AuthLayout><PasswordLogin /></AuthLayout>;
+}
+
+function PasswordLogin() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const person = staff.data?.find((s) => s.id === staffId);
-    if (!person) {
-      setError('Choose your name from the list to continue.');
+    if (!email.trim() || !password) {
+      setError('Enter your email and password.');
       return;
     }
-    signIn({ id: person.id, name: person.name, role, initials: person.initials });
-    navigate(from, { replace: true });
+    setBusy(true);
+    setError(null);
+    try {
+      await signInWithPassword(email, password);
+      // Stay busy: the session change moves this page on to the app.
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not sign in. Please try again.');
+      setBusy(false);
+    }
   };
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-canvas p-4 safe-top safe-bottom">
-      <div className="flex w-full max-w-sm flex-col gap-6">
-        <div className="flex flex-col items-center gap-3">
-          <span className="flex h-12 items-center rounded-control bg-white px-3 shadow-card">
-            <img src="/brand/ethos-logo.png" alt="Ethos Orthodontics" className="h-8 w-auto" />
+    <Panel title="Sign in" description="Use your Ethos email address.">
+      <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
+        <Field label="Email" required>
+          <Input type="email" name="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Password" required error={error ?? undefined}>
+          <Input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Field>
+        <Button type="submit" size="lg" className="w-full" disabled={busy}>
+          {busy ? 'Signing in' : 'Sign in'}
+        </Button>
+        <div className="flex flex-col items-center gap-1 text-sm">
+          <Link to="/forgot-password" className="text-accent underline underline-offset-4">
+            Forgot your password?
+          </Link>
+          <span className="text-ink-muted">
+            New to Ethos Referrals?{' '}
+            <Link to="/register" className="text-accent underline underline-offset-4">
+              Create an account
+            </Link>
           </span>
-          <h1 className="text-xl font-semibold text-ink">Ethos Referrals</h1>
         </div>
-        <Panel title="Sign in" description="Prototype sign-in. Choose who you are and your role.">
-          <form onSubmit={submit} className="flex flex-col gap-5" noValidate>
-            <Field label="Your name" error={error ?? undefined}>
-              <Select
-                value={staffId}
-                onChange={(e) => {
-                  setStaffId(e.target.value);
-                  setError(null);
-                }}
-                disabled={staff.isLoading}
-              >
-                <option value="">{staff.isLoading ? 'Loading staff' : 'Choose your name'}</option>
-                {staff.data?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <RadioGroup
-              label="Role"
-              name="role"
-              layout="row"
-              value={role}
-              onValueChange={(v) => setRole(v as StaffRole)}
-              options={STAFF_ROLES.map((r) => ({
-                value: r,
-                label: ROLE_LABELS[r],
-                description: r === 'manager' ? 'Reports, import and settings' : 'Queue, referrals and referrers',
-              }))}
-            />
-            <Button type="submit" size="lg" className="w-full">
-              Sign in
-            </Button>
-          </form>
-        </Panel>
-      </div>
-    </div>
+      </form>
+    </Panel>
   );
 }

@@ -1,24 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { ZodError } from 'zod';
-import { buildPayload, EMPTY_FORM, firstInvalidStep, STEP_LABELS, stepsFor, validateStep, type FormState, type StepId, type UploadedFile } from './form';
-import { clearDraft, loadDraft, saveDraft } from './draft';
+import { buildPayload, EMPTY_FORM, validateForm, type FormState, type UploadedFile } from './form';
+import { useChoices } from './choices';
 import { submitPublicReferral } from './submitPublicReferral';
+import { TURNSTILE_SITE_KEY } from './Turnstile';
 import { MAX_FILE_BYTES, MAX_FILES, type AttachmentKind } from './options';
-import { AttachmentStep, PatientStep, PreferencesStep, ReferrerStep, ReviewStep, WhoStep, type StepProps } from './steps';
+import { AppointmentSection, ConsentSection, FilesSection, FormSection, PatientSection, ReferrerSection, RequestSection, WhoSection, type SectionProps } from './sections';
 import { PublicButton } from './fields';
-
-const HEADINGS: Record<StepId, string> = {
-  who: 'who is submitting',
-  patient: 'the patient',
-  preferences: 'appointment preferences',
-  referrer: 'the referring practice',
-  attachments: 'files and consent',
-  review: 'check and send',
-};
 
 /** Maps a validation key to the id of the control that should take focus. */
 const FIELD_IDS: Record<string, string> = {
-  submitter: 'submitter-practice',
+  submitter: 'submitter-patient',
   'patient.firstName': 'patient-firstName',
   'patient.lastName': 'patient-lastName',
   'patient.dob': 'patient-dob',
@@ -28,15 +20,19 @@ const FIELD_IDS: Record<string, string> = {
   'patient.street': 'patient-street',
   'patient.suburb': 'patient-suburb',
   'patient.postcode': 'patient-postcode',
+  'preferences.clinicId': 'pref-clinic',
+  'preferences.orthodontistId': 'pref-ortho',
+  'preferences.referralDate': 'pref-date',
   'preferences.interpreterLanguage': 'pref-interpreterLanguage',
   'preferences.urgentReason': 'pref-urgentReason',
   'preferences.comments': 'pref-comments',
-  'referrer.practiceName': 'ref-practiceName',
+  'referrer.firstName': 'ref-firstName',
+  'referrer.lastName': 'ref-lastName',
   'referrer.phone': 'ref-phone',
   'referrer.email': 'ref-email',
-  'referrer.address': 'ref-address',
+  'referrer.street': 'ref-street',
+  'referrer.suburb': 'ref-suburb',
   consent: 'consent',
-  securityCheck: 'security-check',
 };
 
 function focusField(key: string | undefined) {
@@ -51,86 +47,36 @@ function newFileId(): string {
 }
 
 /**
- * The public referral form. Six steps for a practice, five for a patient. Anonymous, no data
- * echoed back after sending, drafts kept on this device and cleared on send.
+ * The public referral form: one page, one Submit button. Choose what you are sending and the rest of the form appears, so
+ * everything to fill in is visible at once. Anonymous, nothing is kept on this device and no data is echoed back after sending.
  */
 export function ReferForm() {
-  const [initial] = useState(() => {
-    const draft = loadDraft();
-    return { state: draft ?? EMPTY_FORM, restored: draft !== null };
-  });
-  const [state, setState] = useState<FormState>(initial.state);
-  const [restored, setRestored] = useState(initial.restored);
+  const choices = useChoices();
+  const [state, setState] = useState<FormState>(EMPTY_FORM);
+  const [securityToken, setSecurityToken] = useState<string | null>(null);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [securityKey, setSecurityKey] = useState(0);
   const [files, setFiles] = useState<UploadedFile[]>([]);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
-  const [stepIndex, setStepIndex] = useState(0);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [attempted, setAttempted] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [reference, setReference] = useState<string | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
+  const honeypotRef = useRef<HTMLInputElement>(null);
 
-  const steps = stepsFor(state.submitter);
-  const index = Math.min(stepIndex, steps.length - 1);
-  const step = steps[index] ?? 'who';
-  const errors = validateStep(step, state);
+  const errors = validateForm(state);
   const errorFor = (key: string) => (touched[key] || attempted ? errors[key] : undefined);
   const touch = (key: string) => setTouched((t) => ({ ...t, [key]: true }));
-
-  // Autosave the draft on this device. Nothing is written after the form has been sent.
-  useEffect(() => {
-    if (!reference) saveDraft(state);
-  }, [state, reference]);
-
-  // Move focus to the new step heading so screen reader and keyboard users land at the top of it.
-  // Skipped on the first render so the page does not jump on load.
-  const stepMounted = useRef(false);
-  useEffect(() => {
-    if (!stepMounted.current) {
-      stepMounted.current = true;
-      return;
-    }
-    if (!reference) headingRef.current?.focus();
-  }, [index, reference]);
+  const errorKeys = Object.keys(errors);
 
   useEffect(() => {
     if (reference) confirmRef.current?.focus();
   }, [reference]);
 
-  const patch: StepProps['patch'] = (fn) => setState((s) => fn(s));
-
-  function goBack() {
-    setAttempted(false);
-    setStepIndex(Math.max(0, index - 1));
-    window.scrollTo({ top: 0 });
-  }
-
-  function goTo(target: StepId) {
-    setAttempted(false);
-    setStepIndex(Math.max(0, steps.indexOf(target)));
-    window.scrollTo({ top: 0 });
-  }
-
-  function continueForward() {
-    const found = validateStep(step, state);
-    const keys = Object.keys(found);
-    if (keys.length > 0) {
-      setAttempted(true);
-      focusField(keys[0]);
-      return;
-    }
-    setAttempted(false);
-    setStepIndex(Math.min(steps.length - 1, index + 1));
-    window.scrollTo({ top: 0 });
-  }
-
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (step === 'review') void send();
-    else continueForward();
-  }
+  const patch: SectionProps['patch'] = (fn) => setState((s) => fn(s));
+  const sectionProps: SectionProps = { state, patch, errorFor, touch };
 
   function addFiles(list: FileList) {
     const room = MAX_FILES - files.length;
@@ -153,6 +99,7 @@ export function ReferForm() {
         status: 'reading',
         progress: 0,
         error: null,
+        file,
       };
       if (!typeOk) {
         setFiles((f) => [...f, { ...base, status: 'error', error: `Use a PDF, JPEG or PNG file. ${file.name} was not added.` }]);
@@ -185,157 +132,165 @@ export function ReferForm() {
     setFiles((f) => f.map((x) => (x.id === id ? { ...x, kind } : x)));
   }
 
-  async function send() {
-    const invalid = firstInvalidStep(state);
-    if (invalid) {
-      setStepIndex(Math.max(0, steps.indexOf(invalid)));
+  async function send(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (errorKeys.length > 0) {
       setAttempted(true);
-      const firstKey = Object.keys(validateStep(invalid, state))[0];
-      focusField(firstKey);
+      focusField(errorKeys[0]);
       return;
     }
-    if (files.some((f) => f.status === 'reading')) {
-      setSendError('Wait for the files to finish checking, then send the referral.');
+    // A new patient request sends no files, even if some were chosen before the person switched.
+    const sendFiles = state.submitter === 'practice' ? files : [];
+    if (sendFiles.some((f) => f.status === 'reading')) {
+      setSendError('Wait for the files to finish checking, then submit the referral.');
+      return;
+    }
+    if (TURNSTILE_SITE_KEY && !securityToken) {
+      setSecurityError('Complete the security check before you submit the referral.');
+      focusField('security-check');
       return;
     }
     setSending(true);
     setSendError(null);
     try {
-      const payload = buildPayload(state, files);
-      const result = await submitPublicReferral(payload);
-      clearDraft();
+      const payload = buildPayload(state, sendFiles);
+      const result = await submitPublicReferral(
+        payload,
+        sendFiles.filter((f) => f.status === 'ready').map((f) => f.file),
+        securityToken,
+        honeypotRef.current?.value ?? '',
+      );
       setReference(result.reference);
+      window.scrollTo({ top: 0 });
     } catch (err) {
       if (err instanceof ZodError) {
-        setSendError('Some details need checking. Go back through the steps and check each one.');
+        setSendError('Some details need checking. Check each section and try again.');
       } else {
-        setSendError(err instanceof Error ? err.message : 'We could not send your referral. Your details are still here. Try again.');
+        setSendError(err instanceof Error ? err.message : 'We could not submit your referral. Your details are still here. Try again.');
       }
+      // A security token works once, so the person completes the check again before the next try.
+      setSecurityToken(null);
+      setSecurityKey((k) => k + 1);
     } finally {
       setSending(false);
     }
   }
 
   function startAgain() {
-    clearDraft();
     setState(EMPTY_FORM);
     setFiles([]);
     setFileNotice(null);
     setTouched({});
     setAttempted(false);
     setSendError(null);
-    setRestored(false);
-    setStepIndex(0);
+    setSecurityToken(null);
+    setSecurityError(null);
     setReference(null);
   }
 
   if (reference) {
-    return (
-      <Confirmation reference={reference} headingRef={confirmRef} onAgain={startAgain} />
-    );
+    return <Confirmation reference={reference} headingRef={confirmRef} onAgain={startAgain} />;
   }
 
-  const stepProps: StepProps = { state, patch, errorFor, touch };
-  const errorCount = Object.keys(errors).length;
+  const isPractice = state.submitter === 'practice';
+  // Section numbers follow what is on the page: "your details" only appears for a practice.
+  let n = 1;
 
   return (
-    <form noValidate onSubmit={onSubmit} aria-labelledby="refer-title" className="flex flex-col">
+    <form noValidate onSubmit={(e) => void send(e)} aria-labelledby="refer-title" className="flex flex-col">
+      {/* Honeypot. People never see or fill it. A bot that fills every field is quietly ignored by the server. */}
+      <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+        <label>
+          Leave this field empty
+          <input ref={honeypotRef} type="text" name="website" tabIndex={-1} autoComplete="off" />
+        </label>
+      </div>
+
       <h1 id="refer-title" className="public-title">
         refer a patient
       </h1>
       <p className="public-lede">
-        Send a referral for a patient or request an appointment. It takes about three minutes. Your progress is saved on this device until you send the form.
+        Welcome to Ethos Orthodontics. Choose what you are sending, then fill in the form and submit it once. It takes about three minutes. Nothing is saved on this device, so keep this page open until you submit.
       </p>
 
-      {restored ? (
-        <div role="status" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-panel bg-accent-subtle px-4 py-3 text-sm text-ink">
-          <span>We kept your progress from earlier.</span>
-          <PublicButton variant="text" onClick={startAgain} className="text-sm">
-            Start again
-          </PublicButton>
-        </div>
-      ) : null}
+      <FormSection number={n++} title="Get started">
+        <WhoSection {...sectionProps} />
+      </FormSection>
 
-      <nav aria-label="Form progress" className="mt-8">
-        <p className="text-sm font-medium text-ink-muted">
-          Step {index + 1} of {steps.length}, {STEP_LABELS[step].toLowerCase()}
-        </p>
-        <ol className="mt-2 flex gap-1.5">
-          {steps.map((s, i) => (
-            <li
-              key={s}
-              aria-current={i === index ? 'step' : undefined}
-              className={`h-1.5 flex-1 rounded-pill ${i <= index ? 'bg-accent' : 'bg-line-subtle'}`}
-            >
-              <span className="sr-only">
-                {STEP_LABELS[s]}
-                {i < index ? ', done' : ''}
-              </span>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      {state.submitter ? (
+        <>
+          {isPractice ? (
+            <>
+              <FormSection number={n++} title="Who are you referring to" intro="The orthodontist, the branch or both, and the day of the referral.">
+                <AppointmentSection {...sectionProps} choices={choices} />
+              </FormSection>
 
-      <section aria-labelledby="step-title" className="mt-10 flex flex-col gap-6">
-        <h2 id="step-title" ref={headingRef} tabIndex={-1} className="font-brand text-[1.6rem] font-light lowercase leading-tight text-ink outline-none">
-          {HEADINGS[step]}
-        </h2>
+              <FormSection number={n++} title="Patient details">
+                <PatientSection {...sectionProps} />
+              </FormSection>
 
-        {attempted && errorCount > 0 ? (
-          <p role="alert" className="rounded-panel bg-danger-bg px-4 py-3 text-sm font-medium text-danger">
-            Check the highlighted {errorCount === 1 ? 'field' : 'fields'} before you continue.
-          </p>
-        ) : null}
+              <FormSection number={n++} title="Your details" intro="The referring dentist or practice. We use these to send you updates on this referral.">
+                <ReferrerSection {...sectionProps} />
+              </FormSection>
 
-        {step === 'who' ? <WhoStep {...stepProps} /> : null}
-        {step === 'patient' ? <PatientStep {...stepProps} /> : null}
-        {step === 'preferences' ? <PreferencesStep {...stepProps} /> : null}
-        {step === 'referrer' ? <ReferrerStep {...stepProps} /> : null}
-        {step === 'attachments' ? (
-          <>
-            <AttachmentStep
-              {...stepProps}
-              files={files}
-              onAddFiles={addFiles}
-              onRemoveFile={removeFile}
-              onKindChange={setFileKind}
+              <FormSection number={n++} title="Files">
+                <FilesSection files={files} onAddFiles={addFiles} onRemoveFile={removeFile} onKindChange={setFileKind} />
+                {fileNotice ? (
+                  <p role="status" className="text-sm text-ink-muted">
+                    {fileNotice}
+                  </p>
+                ) : null}
+              </FormSection>
+            </>
+          ) : (
+            <FormSection number={n++} title="Your details">
+              <RequestSection {...sectionProps} choices={choices} />
+            </FormSection>
+          )}
+
+          <FormSection number={n++} title="Submit">
+            <ConsentSection
+              {...sectionProps}
+              onSecurityToken={(token) => {
+                setSecurityToken(token);
+                if (token) setSecurityError(null);
+              }}
+              securityProblem={setSecurityError}
+              securityError={securityError}
+              key={securityKey}
             />
-            {fileNotice ? (
-              <p role="status" className="text-sm text-ink-muted">
-                {fileNotice}
+
+            {attempted && errorKeys.length > 0 ? (
+              <div role="alert" className="rounded-panel bg-danger-bg px-4 py-3 text-sm text-danger">
+                <p className="font-semibold">
+                  {errorKeys.length === 1 ? 'One thing needs fixing before you can submit:' : `${errorKeys.length} things need fixing before you can submit:`}
+                </p>
+                <ul className="mt-2 flex list-disc flex-col gap-1 pl-5">
+                  {errorKeys.map((key) => (
+                    <li key={key}>
+                      <button type="button" onClick={() => focusField(key)} className="text-left underline underline-offset-2">
+                        {errors[key]}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+
+            {sendError ? (
+              <p role="alert" className="rounded-panel bg-danger-bg px-4 py-3 text-sm font-medium text-danger">
+                {sendError}
               </p>
             ) : null}
-          </>
-        ) : null}
-        {step === 'review' ? <ReviewStep state={state} files={files} goTo={goTo} submitter={state.submitter} /> : null}
 
-        {sendError ? (
-          <p role="alert" className="rounded-panel bg-danger-bg px-4 py-3 text-sm font-medium text-danger">
-            {sendError}
-          </p>
-        ) : null}
-      </section>
+            <PublicButton type="submit" loading={sending} className="w-full">
+              {isPractice ? 'Submit referral' : 'Send message'}
+            </PublicButton>
+          </FormSection>
+        </>
+      ) : null}
 
-      <div className="mt-10 flex flex-col-reverse gap-3 border-t border-line-subtle pt-6 sm:flex-row sm:items-center sm:justify-between">
-        {index > 0 ? (
-          <PublicButton variant="secondary" onClick={goBack} className="w-full sm:w-auto">
-            Back
-          </PublicButton>
-        ) : (
-          <span />
-        )}
-        {step === 'review' ? (
-          <PublicButton type="submit" loading={sending} className="w-full sm:w-auto">
-            Send referral
-          </PublicButton>
-        ) : (
-          <PublicButton type="submit" className="w-full sm:w-auto">
-            Continue
-          </PublicButton>
-        )}
-      </div>
-
-      <p className="mt-12 text-sm leading-relaxed text-ink-muted">
+      <p className="mt-10 text-sm leading-relaxed text-ink-muted">
         We use your details only to arrange this referral. Nothing is shared for marketing.
       </p>
     </form>

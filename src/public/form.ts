@@ -1,15 +1,15 @@
 /**
- * Form state, step rules and payload building for the public referral form.
+ * Form state, validation and payload building for the public referral form, which is one page.
  * Pure functions only. ReferForm.tsx owns the React state and calls these.
  */
 import { differenceInYears, isAfter, startOfDay } from 'date-fns';
 import { digitsOnly, isAuMobile, isAuPhone, parseAuDate } from '@/domain/helpers';
 import { MAX_FILE_BYTES, NEAREST_CLINIC, NEXT_AVAILABLE_ORTHO, type AttachmentKind } from './options';
 import { EMAIL_PATTERN, NAME_PATTERN, digitsOf } from './format';
-import { publicReferralSchema, type PublicReferralPayload } from './bridge';
+import { publicReferralSchema, type PublicReferralPayload } from './contract';
 
+/** 'patient' is the website's "New patient appointment request", 'practice' is "Referring a patient". */
 export type Submitter = 'practice' | 'patient';
-export type StepId = 'who' | 'patient' | 'preferences' | 'referrer' | 'attachments' | 'review';
 
 export interface UploadedFile {
   id: string;
@@ -20,6 +20,8 @@ export interface UploadedFile {
   status: 'reading' | 'ready' | 'error';
   progress: number; // 0 to 100 while the file is being checked
   error: string | null;
+  /** The file itself, held in memory only until the form is sent. */
+  file: File;
 }
 
 export interface FormState {
@@ -38,6 +40,8 @@ export interface FormState {
   preferences: {
     clinicId: string;
     orthodontistId: string;
+    /** The date of the referral, ISO. It defaults to today and can be set earlier when a referral is entered after the fact. */
+    referralDate: string;
     needsInterpreter: boolean;
     interpreterLanguage: string;
     femaleOrthodontist: boolean;
@@ -45,14 +49,22 @@ export interface FormState {
     urgentReason: string;
     comments: string;
   };
+  /** The person referring, as on the website form ("Referred by"), at a practice. */
   referrer: {
+    firstName: string;
+    lastName: string;
     practiceName: string;
     phone: string;
     email: string;
-    address: string;
+    street: string;
+    suburb: string;
   };
   consent: boolean;
-  securityCheck: boolean;
+}
+
+/** Today as YYYY-MM-DD in the browser's own time zone. */
+export function todayIso(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 }
 
 export const EMPTY_FORM: FormState = {
@@ -61,6 +73,7 @@ export const EMPTY_FORM: FormState = {
   preferences: {
     clinicId: NEAREST_CLINIC,
     orthodontistId: NEXT_AVAILABLE_ORTHO,
+    referralDate: todayIso(),
     needsInterpreter: false,
     interpreterLanguage: '',
     femaleOrthodontist: false,
@@ -68,24 +81,8 @@ export const EMPTY_FORM: FormState = {
     urgentReason: '',
     comments: '',
   },
-  referrer: { practiceName: '', phone: '', email: '', address: '' },
+  referrer: { firstName: '', lastName: '', practiceName: '', phone: '', email: '', street: '', suburb: '' },
   consent: false,
-  securityCheck: false,
-};
-
-/** Steps shown for the chosen submitter. The referrer step only applies to a practice. */
-export function stepsFor(submitter: Submitter | null): StepId[] {
-  if (submitter === 'practice') return ['who', 'patient', 'preferences', 'referrer', 'attachments', 'review'];
-  return ['who', 'patient', 'preferences', 'attachments', 'review'];
-}
-
-export const STEP_LABELS: Record<StepId, string> = {
-  who: 'Who',
-  patient: 'Patient',
-  preferences: 'Preferences',
-  referrer: 'Practice',
-  attachments: 'Files',
-  review: 'Send',
 };
 
 export type Errors = Record<string, string>;
@@ -101,121 +98,142 @@ function isFutureIso(iso: string, today: Date): boolean {
   return isAfter(startOfDay(new Date(`${iso}T00:00:00`)), startOfDay(today));
 }
 
-export function validateStep(step: StepId, state: FormState, today: Date = new Date()): Errors {
+/** Every rule on the page, for the chosen sender. Keys match the field ids in ReferForm (FIELD_IDS). */
+export function validateForm(state: FormState, today: Date = new Date()): Errors {
   const errors: Errors = {};
 
-  if (step === 'who' && !state.submitter) {
-    errors['submitter'] = 'Choose who is submitting the referral.';
+  if (!state.submitter) {
+    errors['submitter'] = 'Choose what you are sending.';
+    return errors;
   }
 
-  if (step === 'patient') {
+  // A new patient request is a short message: name, mobile, email, the nearest branch and what we can help with.
+  if (state.submitter === 'patient') {
     const p = state.patient;
-    const first = p.firstName.trim();
-    const last = p.lastName.trim();
-    if (!first) errors['patient.firstName'] = 'Enter the patient first name.';
-    else if (!NAME_PATTERN.test(first)) errors['patient.firstName'] = 'Use letters only. Apostrophes and hyphens are fine.';
-    if (!last) errors['patient.lastName'] = 'Enter the patient last name.';
-    else if (!NAME_PATTERN.test(last)) errors['patient.lastName'] = 'Use letters only. Apostrophes and hyphens are fine.';
-
-    const dobIso = parseAuDate(p.dob);
-    if (!p.dob.trim()) {
-      errors['patient.dob'] = 'Enter the date of birth as DD/MM/YYYY.';
-    } else if (!dobIso) {
-      errors['patient.dob'] = 'Enter a real date as DD/MM/YYYY, for example 04/11/2014.';
-    } else if (isFutureIso(dobIso, today)) {
-      errors['patient.dob'] = 'This date is in the future. Check the year.';
-    } else if (differenceInYears(today, new Date(`${dobIso}T00:00:00`)) >= 120) {
-      errors['patient.dob'] = 'Check the year of birth.';
-    }
-
-    const age = ageFromTypedDob(p.dob, today);
-    if (age !== null && age < 18 && !p.guardianName.trim()) {
-      errors['patient.guardianName'] = 'Enter the parent or guardian name, because the patient is under 18.';
-    }
-
-    if (!isAuMobile(p.mobile)) errors['patient.mobile'] = 'Enter a mobile number starting 04, with 10 digits.';
-
-    if (p.email.trim() && !EMAIL_PATTERN.test(p.email.trim())) {
-      errors['patient.email'] = 'Enter an email address like name@example.com or leave this blank.';
-    }
-
-    if (p.street.trim().length < 3) errors['patient.street'] = 'Enter the street address.';
-    if (!p.suburb.trim()) errors['patient.suburb'] = 'Enter the suburb.';
-    if (!/^\d{4}$/.test(p.postcode.trim())) errors['patient.postcode'] = 'Enter a 4 digit postcode.';
-  }
-
-  if (step === 'preferences') {
     const pr = state.preferences;
-    if (pr.needsInterpreter && !pr.interpreterLanguage.trim()) {
-      errors['preferences.interpreterLanguage'] = 'Tell us the language, so we can arrange an interpreter.';
-    }
-    if (pr.isUrgent && !pr.urgentReason.trim()) {
-      errors['preferences.urgentReason'] = 'Tell us why this is urgent, so the team can prioritise it.';
-    }
-    if (pr.comments.length > 1000) errors['preferences.comments'] = 'Keep comments under 1,000 characters.';
+    if (!p.firstName.trim()) errors['patient.firstName'] = 'Enter your first name.';
+    else if (!NAME_PATTERN.test(p.firstName.trim())) errors['patient.firstName'] = 'Use letters only. Apostrophes and hyphens are fine.';
+    if (!p.lastName.trim()) errors['patient.lastName'] = 'Enter your last name.';
+    else if (!NAME_PATTERN.test(p.lastName.trim())) errors['patient.lastName'] = 'Use letters only. Apostrophes and hyphens are fine.';
+    if (!isAuMobile(p.mobile)) errors['patient.mobile'] = 'Enter a mobile number starting 04, with 10 digits.';
+    if (!EMAIL_PATTERN.test(p.email.trim())) errors['patient.email'] = 'Enter an email address like name@example.com.';
+    if (pr.clinicId === NEAREST_CLINIC) errors['preferences.clinicId'] = 'Select the nearest branch.';
+    if (!pr.comments.trim()) errors['preferences.comments'] = 'Tell us how we can help.';
+    else if (pr.comments.length > 1000) errors['preferences.comments'] = 'Keep this under 1,000 characters.';
+    if (!state.consent) errors['consent'] = 'Tick the consent box before you send your message.';
+    return errors;
   }
 
-  if (step === 'referrer') {
+  // "Referring a patient", in page order: who it is for and when, the patient, then the person referring.
+  const pr = state.preferences;
+  if (pr.clinicId === NEAREST_CLINIC && pr.orthodontistId === NEXT_AVAILABLE_ORTHO) {
+    errors['preferences.orthodontistId'] = 'Choose an orthodontist, a branch or both.';
+  }
+  if (!pr.referralDate) errors['preferences.referralDate'] = 'Enter the date of the referral as DD/MM/YYYY, or choose Today.';
+  else if (isFutureIso(pr.referralDate, today)) errors['preferences.referralDate'] = 'This date is in the future. Check the date.';
+  else if (differenceInYears(today, new Date(`${pr.referralDate}T00:00:00`)) >= 1) errors['preferences.referralDate'] = 'This date is more than a year ago. Check the year.';
+
+  const p = state.patient;
+  const first = p.firstName.trim();
+  const last = p.lastName.trim();
+  if (!first) errors['patient.firstName'] = 'Enter the patient first name.';
+  else if (!NAME_PATTERN.test(first)) errors['patient.firstName'] = 'Use letters only. Apostrophes and hyphens are fine.';
+  if (!last) errors['patient.lastName'] = 'Enter the patient last name.';
+  else if (!NAME_PATTERN.test(last)) errors['patient.lastName'] = 'Use letters only. Apostrophes and hyphens are fine.';
+
+  const dobIso = parseAuDate(p.dob);
+  if (!p.dob.trim()) {
+    errors['patient.dob'] = 'Enter the date of birth as DD/MM/YYYY.';
+  } else if (!dobIso) {
+    errors['patient.dob'] = 'Enter a real date as DD/MM/YYYY, for example 04/11/2014.';
+  } else if (isFutureIso(dobIso, today)) {
+    errors['patient.dob'] = 'This date is in the future. Check the year.';
+  } else if (differenceInYears(today, new Date(`${dobIso}T00:00:00`)) >= 120) {
+    errors['patient.dob'] = 'Check the year of birth.';
+  }
+
+  const age = ageFromTypedDob(p.dob, today);
+  if (age !== null && age < 18 && !p.guardianName.trim()) {
+    errors['patient.guardianName'] = 'Enter the parent or guardian name, because the patient is under 18.';
+  }
+
+  if (!isAuMobile(p.mobile)) errors['patient.mobile'] = 'Enter a mobile number starting 04, with 10 digits.';
+
+  if (p.email.trim() && !EMAIL_PATTERN.test(p.email.trim())) {
+    errors['patient.email'] = 'Enter an email address like name@example.com or leave this blank.';
+  }
+
+  if (p.street.trim().length < 3) errors['patient.street'] = 'Enter the street address.';
+  if (!p.suburb.trim()) errors['patient.suburb'] = 'Enter the suburb.';
+  if (p.postcode.trim() && !/^\d{4}$/.test(p.postcode.trim())) errors['patient.postcode'] = 'Enter a 4 digit postcode or leave this blank.';
+
+  if (!pr.comments.trim()) errors['preferences.comments'] = 'Enter the referral details, for example why you are referring this patient.';
+  else if (pr.comments.length > 1000) errors['preferences.comments'] = 'Keep comments under 1,000 characters.';
+  if (pr.needsInterpreter && !pr.interpreterLanguage.trim()) {
+    errors['preferences.interpreterLanguage'] = 'Tell us the language, so we can arrange an interpreter.';
+  }
+  if (pr.isUrgent && !pr.urgentReason.trim()) {
+    errors['preferences.urgentReason'] = 'Tell us why this is urgent, so the team can prioritise it.';
+  }
+
+  if (state.submitter === 'practice') {
     const r = state.referrer;
-    if (r.practiceName.trim().length < 2) errors['referrer.practiceName'] = 'Enter the practice or dentist name.';
+    if (!r.firstName.trim()) errors['referrer.firstName'] = 'Enter your first name.';
+    else if (!NAME_PATTERN.test(r.firstName.trim())) errors['referrer.firstName'] = 'Use letters only. Apostrophes and hyphens are fine.';
+    if (!r.lastName.trim()) errors['referrer.lastName'] = 'Enter your last name.';
+    else if (!NAME_PATTERN.test(r.lastName.trim())) errors['referrer.lastName'] = 'Use letters only. Apostrophes and hyphens are fine.';
     if (!isAuPhone(r.phone)) errors['referrer.phone'] = 'Enter the practice phone with 10 digits, for example 07 3123 4567.';
     if (!EMAIL_PATTERN.test(r.email.trim())) errors['referrer.email'] = 'Enter the practice email address.';
-    if (r.address.trim().length < 5) errors['referrer.address'] = 'Enter the practice address.';
+    if (r.street.trim().length < 3) errors['referrer.street'] = 'Enter the practice street address.';
+    if (r.suburb.trim().length < 2) errors['referrer.suburb'] = 'Enter the practice suburb.';
   }
 
-  if (step === 'attachments') {
-    if (!state.consent) errors['consent'] = 'Tick the consent box before you send the referral.';
-    if (!state.securityCheck) errors['securityCheck'] = 'Complete the security check before you send the referral.';
-  }
+  if (!state.consent) errors['consent'] = 'Tick the consent box before you send the referral.';
 
   return errors;
-}
-
-/** The first step that still has an invalid field, or null when every step is valid. */
-export function firstInvalidStep(state: FormState, today: Date = new Date()): StepId | null {
-  for (const step of stepsFor(state.submitter)) {
-    if (step === 'review') continue;
-    if (Object.keys(validateStep(step, state, today)).length > 0) return step;
-  }
-  return null;
 }
 
 /** Builds the payload for the transport. Throws when a value is missing or out of shape. */
 export function buildPayload(state: FormState, files: UploadedFile[]): PublicReferralPayload {
   if (!state.submitter) throw new Error('Choose who is submitting the referral.');
-  const dobIso = parseAuDate(state.patient.dob);
-  if (!dobIso) throw new Error('The date of birth is not valid.');
-  const age = ageFromTypedDob(state.patient.dob) ?? 99;
   const isPractice = state.submitter === 'practice';
+  // A new patient request has no date of birth, address, guardian, orthodontist choice or extras.
+  const dobIso = isPractice ? parseAuDate(state.patient.dob) : null;
+  if (isPractice && !dobIso) throw new Error('The date of birth is not valid.');
+  const age = ageFromTypedDob(state.patient.dob) ?? 99;
 
   const payload = {
     version: 1 as const,
     submitter: state.submitter,
+    referralDate: isPractice ? state.preferences.referralDate : null,
     patient: {
       firstName: state.patient.firstName.trim(),
       lastName: state.patient.lastName.trim(),
       dob: dobIso,
-      guardianName: age < 18 && state.patient.guardianName.trim() ? state.patient.guardianName.trim() : null,
+      guardianName: isPractice && age < 18 && state.patient.guardianName.trim() ? state.patient.guardianName.trim() : null,
       mobile: digitsOf(state.patient.mobile),
       email: state.patient.email.trim() || null,
-      street: state.patient.street.trim(),
-      suburb: state.patient.suburb.trim(),
-      postcode: state.patient.postcode.trim(),
+      street: isPractice ? state.patient.street.trim() : null,
+      suburb: isPractice ? state.patient.suburb.trim() : null,
+      postcode: isPractice ? state.patient.postcode.trim() : '',
     },
     preferences: {
       clinicId: state.preferences.clinicId,
-      orthodontistId: state.preferences.orthodontistId,
-      interpreterLanguage: state.preferences.needsInterpreter ? state.preferences.interpreterLanguage.trim() : null,
-      femaleOrthodontist: state.preferences.femaleOrthodontist,
-      urgentReason: state.preferences.isUrgent ? state.preferences.urgentReason.trim() : null,
+      orthodontistId: isPractice ? state.preferences.orthodontistId : NEXT_AVAILABLE_ORTHO,
+      interpreterLanguage: isPractice && state.preferences.needsInterpreter ? state.preferences.interpreterLanguage.trim() : null,
+      femaleOrthodontist: isPractice && state.preferences.femaleOrthodontist,
+      urgentReason: isPractice && state.preferences.isUrgent ? state.preferences.urgentReason.trim() : null,
       comments: state.preferences.comments.trim() || null,
     },
     referrer: isPractice
       ? {
-          practiceName: state.referrer.practiceName.trim(),
+          firstName: state.referrer.firstName.trim(),
+          lastName: state.referrer.lastName.trim(),
+          practiceName: state.referrer.practiceName.trim() || null,
           phone: digitsOnly(state.referrer.phone) ?? '',
           email: state.referrer.email.trim(),
-          address: state.referrer.address.trim(),
+          street: state.referrer.street.trim(),
+          suburb: state.referrer.suburb.trim(),
         }
       : null,
     attachments: files

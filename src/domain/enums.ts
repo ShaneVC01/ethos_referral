@@ -50,13 +50,14 @@ export type AgeGroup = (typeof AGE_GROUPS)[number];
 export const SUBMISSION_TYPES = ['new_appointment', 'referring_patient'] as const;
 export type SubmissionType = (typeof SUBMISSION_TYPES)[number];
 
-export const SMS_STATUSES = ['queued', 'sent', 'delivered', 'failed', 'received'] as const;
+export const SMS_STATUSES = ['queued', 'sending', 'sent', 'delivered', 'failed', 'unknown', 'received'] as const;
 export type SmsStatus = (typeof SMS_STATUSES)[number];
 
 export const SMS_DIRECTIONS = ['outbound', 'inbound'] as const;
 export type SmsDirection = (typeof SMS_DIRECTIONS)[number];
 
-export const STAFF_ROLES = ['manager', 'agent'] as const;
+/** Role keys. Held in the roles table in Supabase (supabase/migrations/0004_reference_data.sql). */
+export const STAFF_ROLES = ['admin', 'manager', 'agent'] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
 export const IMPORT_RESULTS = ['new', 'unchanged', 'updated', 'conflict', 'error'] as const;
@@ -98,5 +99,9 @@ export const AUDIT_ACTIONS = [
   'settings_updated',
   'notification_created',
   'notification_sent',
+  'user_registered',
+  'user_role_changed',
+  'user_status_changed',
+  'user_linked_staff',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];

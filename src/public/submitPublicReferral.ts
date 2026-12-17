@@ -1,32 +1,18 @@
 /**
  * The one place the public form sends a referral. ReferForm calls submitPublicReferral and nothing else.
  *
- * Prototype transport (see bridge.ts): outbox in localStorage plus a BroadcastChannel message.
- * The staff app creates the referral with source ethos_online and queues Coax #1.
- *
- * Production: replace the body with a POST to the Supabase Edge Function `public-referral-submit`,
- * sending the Turnstile token. The Edge Function validates the payload, dedupes, inserts the referral
- * and returns the reference. The UI does not change.
+ * It POSTs multipart form data to the Edge Function `public-referral-submit`: the payload as JSON, the Turnstile token and
+ * the files. The function checks the token, the details and the files, then saves the referral and returns its reference.
+ * Nothing about the patient is stored in this browser.
  */
-import { appendToOutbox, INTAKE_CHANNEL, type PublicReferralPayload, type PublicSubmissionEnvelope } from './bridge';
+import type { PublicReferralPayload } from './contract';
 
-const REFERENCE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no I, O, 0 or 1, so it reads back cleanly over the phone
-
-/** A short reference such as WEB-7KQ2M9. Not patient data. */
-export function newSubmissionReference(): string {
-  const bytes = new Uint8Array(6);
-  crypto.getRandomValues(bytes);
-  let code = '';
-  for (const byte of bytes) code += REFERENCE_ALPHABET[byte % REFERENCE_ALPHABET.length];
-  return `WEB-${code}`;
-}
-
-let channel: BroadcastChannel | null = null;
-
-function getChannel(): BroadcastChannel | null {
-  if (typeof BroadcastChannel === 'undefined') return null;
-  channel ??= new BroadcastChannel(INTAKE_CHANNEL);
-  return channel;
+/** Where the form posts and reads its choices. VITE_REFERRAL_SUBMIT_URL wins, otherwise it is built from the project URL. */
+export function submitUrl(): string | null {
+  const explicit = import.meta.env.VITE_REFERRAL_SUBMIT_URL;
+  if (explicit) return explicit;
+  const project = import.meta.env.VITE_SUPABASE_URL;
+  return project ? `${project.replace(/\/$/, '')}/functions/v1/public-referral-submit` : null;
 }
 
 export interface SubmitResult {
@@ -34,21 +20,29 @@ export interface SubmitResult {
   reference: string;
 }
 
-export async function submitPublicReferral(payload: PublicReferralPayload): Promise<SubmitResult> {
-  const envelope: PublicSubmissionEnvelope = {
-    id: newSubmissionReference(),
-    submittedAt: new Date().toISOString(),
-    payload,
-  };
+export async function submitPublicReferral(
+  payload: PublicReferralPayload,
+  files: File[],
+  turnstileToken: string | null,
+  honeypot: string,
+): Promise<SubmitResult> {
+  const url = submitUrl();
+  if (!url) throw new Error('The form is not connected yet. Please try again later.');
+  const body = new FormData();
+  body.set('payload', JSON.stringify(payload));
+  if (turnstileToken) body.set('cf-turnstile-response', turnstileToken);
+  body.set('website', honeypot);
+  files.forEach((file, i) => body.set(`file-${i}`, file, file.name));
 
-  // 1. Durable outbox. The staff app ingests it on load, even if it was closed when the form was sent.
-  const stored = appendToOutbox(envelope);
-  // 2. Live message for a staff app already open in this browser.
-  const live = getChannel();
-  if (!stored && !live) {
-    throw new Error('We could not send your referral from this browser. Check your connection and try again.');
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'POST', body });
+  } catch {
+    throw new Error('We could not send your referral. Check your connection and try again. Your details are still here.');
   }
-  live?.postMessage({ type: 'submitted', envelope });
-
-  return { reference: envelope.id };
+  const data = (await res.json().catch(() => null)) as { reference?: string; error?: string } | null;
+  if (!res.ok || !data?.reference) {
+    throw new Error(data?.error ?? 'We could not send your referral. Your details are still here. Try again.');
+  }
+  return { reference: data.reference };
 }

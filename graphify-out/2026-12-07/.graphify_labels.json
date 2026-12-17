@@ -1,0 +1,23 @@
+{
+  "7": "Seed Anonymiser Script",
+  "8": "Package Dependencies",
+  "14": "Referrer Repository and Mock State",
+  "17": "Queue Model",
+  "22": "Lint Tooling",
+  "25": "Edge Functions (Cadence, Coax)",
+  "27": "Settings Hooks and SMS Preview",
+  "30": "Build Seed Script",
+  "32": "TypeScript Config",
+  "34": "Deployment Checklist",
+  "36": "Product Brand and Safety",
+  "39": "Referral Repository",
+  "52": "Vite and Build Plugins",
+  "59": "Seed Anonymisation Rules",
+  "63": "SMS Repository",
+  "66": "Batch Actions and Permissions",
+  "68": "NPM Scripts",
+  "69": "Seed Date and Hash Rules",
+  "76": "Graphify Config",
+  "77": "Vite Env Types",
+  "78": "Supabase Seed SQL"
+}

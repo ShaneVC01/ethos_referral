@@ -13,7 +13,7 @@ export interface CommandPaletteProps {
 }
 
 /**
- * Ctrl+K palette. Prototype scope: navigation and a referral search that opens the list filtered.
+ * Ctrl+K palette. Navigation and a referral search that opens the list filtered.
  * Patient and referrer search results are added by the queue and referrer features.
  */
 export function CommandPalette({ open, onOpenChange, items }: CommandPaletteProps) {

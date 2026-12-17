@@ -6,7 +6,7 @@ const EVENTS = ['pointerdown', 'keydown', 'mousemove', 'touchstart', 'scroll'] a
 
 /**
  * Locks the screen after `minutes` without input. Desk PCs at clinics are shared, so the content is blurred
- * until the user unlocks. Prototype unlock is a click. Supabase Auth will re-check the session later.
+ * until the user unlocks.
  */
 export function IdleLock({ minutes }: { minutes: number }) {
   const [locked, setLocked] = useState(false);

@@ -1,6 +1,6 @@
 /**
  * Cell-level normalisers for the tracker and Referrer Master. Pure TypeScript, no DOM or Node APIs,
- * so the same code runs in the browser worker and in scripts/build-seed.ts.
+ *.
  */
 import { digitsOnly, normaliseName } from '../domain';
 import type { ContactChannel, ContactOutcome, ReferralStatus } from '../domain';

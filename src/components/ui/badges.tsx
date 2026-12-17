@@ -19,7 +19,23 @@ const toneClass: Record<Tone, string> = {
   warning: 'bg-warn-bg text-warn-fg',
   danger: 'bg-danger-bg text-danger',
   info: 'bg-info-bg text-info',
+  brown: 'bg-brown-bg text-brown-fg',
 };
+
+/**
+ * Very light row background for a status, so a long list can be scanned the way the tracker spreadsheet was. Half the
+ * strength of the badge fill, so the badge still reads on its own row. Only these three statuses are coloured.
+ */
+const ROW_TINT: Partial<Record<Tone, string>> = {
+  success: 'bg-ok-bg/50',
+  warning: 'bg-warn-bg/50',
+  brown: 'bg-brown-bg/50',
+};
+const TINTED_STATUSES: readonly ReferralStatus[] = ['to_call_us', 'booked', 'do_not_contact'];
+
+export function statusRowClass(status: ReferralStatus): string | undefined {
+  return TINTED_STATUSES.includes(status) ? ROW_TINT[STATUS_META[status].tone] : undefined;
+}
 
 export interface BadgeProps {
   tone?: Tone;

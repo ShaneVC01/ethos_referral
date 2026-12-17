@@ -34,13 +34,17 @@
   --color-focus: #0F7A6A;  /* #0F7A6A focus ring */
 
   /* Status palette (always paired with an icon and a label) */
-  --color-ok: #1E7F55;  /* #1E7F55 done, booked */
+  --color-ok: #1B7650;  /* #1B7650 done, to call us. 4.9:1 on its tint */
   --color-ok-bg: #E3F4EC;  /* #E3F4EC booked tint */
   --color-warn: #8A5A00;  /* #8A5A00 today, current step text, to call us icon */
   --color-warn-fg: #7A5300;  /* #7A5300 warning text */
   --color-warn-bg: #FFF1CC;  /* #FFF1CC today tint */
   --color-danger: #B42318;  /* #B42318 overdue, failed, do not contact */
   --color-danger-bg: #FDE8E6;  /* #FDE8E6 overdue tint */
+  --color-brown: #8A5A2B;  /* #8A5A2B do not contact, solid (dashboards, numbers) */
+  --color-yellow: #E0B030;  /* #E0B030 booked, solid (dashboard charts) */
+  --color-brown-fg: #6B4226;  /* #6B4226 do not contact badge text */
+  --color-brown-bg: #EFE2D5;  /* #EFE2D5 do not contact tint */
   --color-info: oklch(0.459 0.030 244.9);         /* #4A5A68 new (slate) */
   --color-info-bg: oklch(0.943 0.008 241.7);      /* #E8EDF1 */
   --color-neutral: oklch(0.491 0.013 235.0);      /* #5A6267 unsuccessful, declined (grey x) */
@@ -114,6 +118,10 @@
     --color-warn-bg: #3A2E10;  /* #3A2E10  */
     --color-danger: #FF8A7F;  /* #FF8A7F  */
     --color-danger-bg: #3A1C1A;  /* #3A1C1A  */
+    --color-brown: #D2A27A;  /* #D2A27A  */
+    --color-yellow: #F0C94A;  /* #F0C94A  */
+    --color-brown-fg: #DDB48F;  /* #DDB48F  */
+    --color-brown-bg: #3B2B1F;  /* #3B2B1F  */
     --color-info: oklch(0.756 0.031 240.3);        /* #9FB3C2 */
     --color-info-bg: oklch(0.302 0.027 242.4);     /* #22303B */
     --color-neutral: oklch(0.771 0.011 234.9);
@@ -151,6 +159,10 @@
   --color-warn-bg: #3A2E10;  /* #3A2E10  */
   --color-danger: #FF8A7F;  /* #FF8A7F  */
   --color-danger-bg: #3A1C1A;  /* #3A1C1A  */
+  --color-brown: #D2A27A;  /* #D2A27A  */
+  --color-yellow: #F0C94A;  /* #F0C94A  */
+  --color-brown-fg: #DDB48F;  /* #DDB48F  */
+  --color-brown-bg: #3B2B1F;  /* #3B2B1F  */
   --color-info: oklch(0.756 0.031 240.3);
   --color-info-bg: oklch(0.302 0.027 242.4);
   --color-neutral: oklch(0.771 0.011 234.9);
